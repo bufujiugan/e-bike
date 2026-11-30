@@ -24,6 +24,7 @@ public interface PiMapper {
     long countBySalesScenario(@Param("keyword") String keyword, @Param("status") String status,
             @Param("agentId") Long agentId, @Param("warehouseId") Long warehouseId,
             @Param("tradeType") String tradeType, @Param("salesChannel") String salesChannel, @Param("includeLegacy") boolean includeLegacy);
+    String selectSubmittedCustomerRequirement(@Param("orderId") long orderId);
     List<Map<String, Object>> selectWarehouseOptions();
     List<PiView> selectPageByWarehouse(@Param("keyword") String keyword, @Param("status") String status,
             @Param("agentId") Long agentId, @Param("warehouseId") long warehouseId,

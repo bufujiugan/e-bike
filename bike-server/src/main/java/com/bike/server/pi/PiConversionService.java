@@ -42,6 +42,18 @@ public class PiConversionService {
         boolean all=anyAgent&&agentId==null;
         return new PageResponse<>(series.lockOptions(customerId,agentId,all,query,(p-1)*20),p,20,series.countLockOptions(customerId,agentId,all,query));
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> listModelLockSkuOptions(long lockId) {
+        CurrentOperator.requireInternalWebAccess();
+        for (String permission : List.of("PI_READ","PI_WRITE","AGENT_LOCK_WRITE")) CurrentOperator.requirePermission(permission);
+        var lock = locks.selectById(lockId);
+        if (lock == null) fail("INVENTORY_LOCK_NOT_FOUND","来源锁定不存在");
+        customerScope.requireCustomer(lock.getCustomerId());
+        if (!"MODEL_LEGACY".equals(lock.getScopeType())) fail("INVALID_PARAMETER","请选择车型锁定");
+        if (!lock.getExpireTime().isAfter(locks.selectDatabaseTime())) fail("INVENTORY_LOCK_EXPIRED","原锁定已到期");
+        if (!List.of("LOCKED","PARTIAL_CONVERTED").contains(lock.getStatus())) fail("INVENTORY_LOCK_CONFLICT","原锁定已关闭");
+        return series.selectModelLockSkuOptions(lockId);
+    }
     /** 可转锁定为空时给前端提示原因：到期、已转完 / 已释放、属于其他代理商的数量。权限与锁定查询一致。 */
     @Transactional(readOnly=true)
     public Map<String,Object> optionSummary(long customerId,Long agentId,boolean anyAgent) {
@@ -73,11 +85,21 @@ public class PiConversionService {
             if(!prior.payloadHash().equals(hash)) fail("PI_CONVERSION_CONFLICT","同一转换标识不能用于不同内容");
             return pis.get(prior.piId());
         }
+        InventoryLockView modelLock = null;
         var expected=new TreeMap<Long,Long>();
         for(var source:sources) {
             var lock=locks.selectById(source.lockId());
             if(lock==null) fail("INVENTORY_LOCK_NOT_FOUND","来源锁定不存在");
-            if(lock.getSkuId()==null||!"SKU".equals(lock.getScopeType())) fail("PI_SKU_LOCK_REQUIRED","原子转换须使用明确客户和SKU的锁定");
+            if ("MODEL_LEGACY".equals(lock.getScopeType())) {
+                customerScope.requireCustomer(lock.getCustomerId());
+                if (sources.size()!=1 || request.pi().items().size()!=1) fail("PI_MODEL_LOCK_SKU_REQUIRED","每次请选择一条车型锁定及一个具体规格");
+                if (lock.getCustomerId()!=null && !Objects.equals(lock.getCustomerId(),request.pi().customerId())
+                        || !Objects.equals(lock.getAgentId(),request.pi().agentId())) fail("LOCK_CUSTOMER_MISMATCH","订单客户或所属客户与原锁定不符");
+                modelLock = lock;
+                expected.put(request.pi().items().getFirst().skuId(), (long)source.quantity());
+                continue;
+            }
+            if(lock.getSkuId()==null||!"SKU".equals(lock.getScopeType())) fail("PI_SKU_LOCK_REQUIRED","请选择有效的来源锁定");
             if(!Objects.equals(lock.getCustomerId(),request.pi().customerId())||!Objects.equals(lock.getAgentId(),request.pi().agentId()))
                 fail("LOCK_CUSTOMER_MISMATCH","所有锁定必须属于PI所选的同一订单客户与所属客户");
             expected.merge(lock.getSkuId(),(long)source.quantity(),Long::sum);
@@ -88,10 +110,15 @@ public class PiConversionService {
         var business=request.pi().document()==null?null:request.pi().document().business();
         String salesType=com.bike.server.order.SalesType.ofPi(request.pi().tradeType(),business==null?null:business.salesChannel(),business==null?null:business.domesticShipment());
         var orderSources = sources.stream().map(source -> new DomesticSkuOrderRequest.Source(source.lockId(), source.quantity())).toList();
-        var order = skuOrders.createForPi(new DomesticSkuOrderRequest("PI_" + UUID.randomUUID(), request.pi().customerId(),
-                request.pi().agentId(), request.pi().plannedShipDate(), "PI 锁定转单", null, null, List.of(), orderSources), salesType);
+        var orderRequest = new DomesticSkuOrderRequest("PI_" + UUID.randomUUID(), request.pi().customerId(),
+                request.pi().agentId(), request.pi().plannedShipDate(), "PI 锁定转单", null, null, List.of(), orderSources);
+        var order = modelLock == null ? skuOrders.createForPi(orderRequest, salesType)
+                : skuOrders.createForModelLockPi(orderRequest, salesType, modelLock, expected.firstKey());
         // PI 校验、来源扣减、履约订单和关联在同一事务内完成。
-        PiView pi=pis.create(request.pi());
+        var piRequest = request.pi();
+        if (modelLock != null && modelLock.getLockRequestId() != null)
+            piRequest = piRequest.withSourceRequirement(modelLock.getRemark());
+        PiView pi=pis.create(piRequest);
         if(series.link(pi.getId(),order.getId(),"SKU_CONVERSION")!=1) fail("PI_CONVERSION_FAILED","履约订单关联失败");
         if(series.saveConversion(CurrentOperator.id(),request.requestId(),hash,pi.getId())!=1) fail("PI_CONVERSION_FAILED","转换幂等记录保存失败");
         return pis.get(pi.getId());

@@ -27,6 +27,13 @@ public record PiCreateRequest(
         @DecimalMin("0.00") @Digits(integer=16,fraction=2) BigDecimal otherFeeAmount,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
         @Size(max=100) @Valid List<@NotNull Source> revisionSources) {
+    /** 来源有客户原话且经办人尚未填写 PI 备注时，保存原单需求。 */
+    public PiCreateRequest withSourceRequirement(String requirement) {
+        if (remark != null && !remark.isBlank() || requirement == null || requirement.isBlank()) return this;
+        return new PiCreateRequest(customerId,agentId,sourceOrderId,tradeType,currencyCode,plannedShipDate,
+                discountAmount,taxAmount,freightAmount,depositRequiredAmount,shipmentRequiredAmount,requirement,
+                document,items,otherFeeAmount,revisionSources);
+    }
     public PiCreateRequest {
         revisionSources = revisionSources == null ? List.of() : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(revisionSources));
     }

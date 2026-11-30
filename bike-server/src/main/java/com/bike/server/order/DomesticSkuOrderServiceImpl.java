@@ -142,6 +142,23 @@ public class DomesticSkuOrderServiceImpl implements DomesticSkuOrderService {
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public SalesOrderView createForModelLockPi(DomesticSkuOrderRequest request, String salesType, InventoryLockView modelLock, long skuId) {
+        // 调用方已持有生产互斥锁。原车型数量已占用，只需核实选定规格的实物余量。
+        var now = skuLocks.now();
+        if (!modelLock.getExpireTime().isAfter(now)) throw new BusinessException("INVENTORY_LOCK_EXPIRED", "原锁定已到期");
+        int quantity = request.sources().getFirst().quantity();
+        if (!Objects.equals(inventory.lockSkuModel(skuId), modelLock.getProductModelId()))
+            throw new BusinessException("ORDER_SKU_MISMATCH", "所选规格须属于原锁定车型且已启用");
+        if (inventory.snapshot(skuId, 0).availableForOrder() < quantity)
+            throw new BusinessException("SKU_INVENTORY_NOT_ENOUGH", "所选规格的可用库存不足，请调整规格或数量");
+        var quantities = new TreeMap<Long,Integer>();
+        quantities.put(skuId, quantity);
+        var source = new DomesticOrderLockSource(modelLock.getId(), modelLock.getLockNo(), skuId, quantity, modelLock.getExpireTime());
+        return save(request, now, quantities, modelLock.getProductModelId(), List.of(source), CurrentOperator.id(), hash(request), salesType);
+    }
+
+    @Override
     public boolean isCreationEnabled() {
         CurrentOperator.requireInternalWebAccess();
         CurrentOperator.requirePermission("ORDER_WRITE");

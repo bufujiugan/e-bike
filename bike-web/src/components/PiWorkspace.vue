@@ -231,6 +231,7 @@ const fromLocks = ref(false), lockBusy = ref(false), lockError = ref(''), lockPa
 const lockRows = ref<PiLockOption[]>([]), selectedLocks = ref<Array<PiLockOption & { quantity: number }>>([])
 const lockSummary = ref<PiLockSummary | null>(null)
 let conversionKey = '', conversionFingerprint = '', lockVersion = 0
+const hasModelLockSource = computed(() => selectedLocks.value.some(lock => lock.modelSource))
 const fixedItems = computed(() => fromLocks.value || Boolean(draft.sourceOrderId) || Boolean(editingId.value && detail.value?.fulfillment?.length))
 const hasBoundOrders = computed(() => Boolean(editingId.value && (detail.value?.sourceOrderId || detail.value?.fulfillment?.length)))
 const editingRevision = computed(() => Boolean(editingId.value && detail.value?.previousRevisionId))
@@ -379,7 +380,7 @@ async function restoreLocalDraft(record: PiLocalDraft) {
   } catch (error) { localDraftError.value = message(error, '恢复本机草稿失败，原内容已保留') }
   finally { restoringDraft.value = false }
 }
-const draftTitle = computed(() => fromLocks.value ? '从 SKU 锁定生成 PI' : editingId.value == null ? '新建 PI' : '编辑 PI 草稿')
+const draftTitle = computed(() => hasModelLockSource.value ? '从车型锁定生成 PI' : fromLocks.value ? '从 SKU 锁定生成 PI' : editingId.value == null ? '新建 PI' : '编辑 PI 草稿')
 const selectedCustomer = computed(() => options.value.customers.find(customer => customer.id === draft.customerId))
 const selectedAgent = computed(() => options.value.agents.find(agent => agent.id === draft.agentId))
 const draftQuantity = computed(() => draft.items.reduce((sum, item) => sum + (item.skuId && Number.isSafeInteger(item.quantity) ? item.quantity : 0), 0))
@@ -536,6 +537,14 @@ function chooseSourceOrder(id?: number) {
     return { ...(draft.items.find(item => item.skuId === order.skuId) || newItem()), skuId: order.skuId!, quantity: order.skuQuantity! }
   })
 }
+const originalRequirement = computed(() => {
+  if (fromLocks.value) return [...new Set(selectedLocks.value.map(lock => lock.customerRequirement?.trim()).filter(Boolean))].join('\n')
+  return options.value.orders.find(order => order.id === draft.sourceOrderId)?.customerRequirement?.trim() || ''
+})
+watch(originalRequirement, (current, previous) => {
+  if (editingId.value == null && !restoringDraft.value && (!draft.remark.trim() || draft.remark === previous))
+    draft.remark = current
+})
 function changeOrderSource() {
   if (!hasBoundOrders.value && draft.document.business?.orderSource === 'NEW_BUSINESS') draft.sourceOrderId = undefined
   if (!draft.items.length) draft.items = [newItem()]
@@ -1179,7 +1188,9 @@ async function applyIntent() {
       const customerId = intent.customerId
       const firstSource = intent.sources[0]
       const batch = intent.wholeBatch && firstSource ? await loadLockBatch(firstSource.lockId) : undefined
-      const sources = batch ? batch.map(lock => ({ lock, quantity: lock.remainingQty, lockNo: lock.lockNo }))
+      const sources = intent.modelSku && firstSource
+        ? [{ lock: { ...intent.modelSku, modelSource: true }, quantity: firstSource.quantity, lockNo: firstSource.lockNo }]
+        : batch ? batch.map(lock => ({ lock, quantity: lock.remainingQty, lockNo: lock.lockNo }))
         : customerId ? await Promise.all(intent.sources.map(async source => {
         const result = await piApi.lockOptions({ customerId, keyword: source.lockNo, page: 1, anyAgent: true })
         const lock = result.records.find(row => row.id === source.lockId)
@@ -1201,7 +1212,7 @@ async function applyIntent() {
       for (const { lock, quantity } of sources) {
         if (lock) addLock(lock, quantity)
       }
-      await loadLocks()
+      if (!hasModelLockSource.value) await loadLocks()
     } else {
       await openCreate('new')
       if (!createVisible.value || !draft.document.business) return
@@ -1372,7 +1383,7 @@ onBeforeUnmount(() => {
               <section class="pi-form-card" data-draft-field="options">
                 <div class="pi-section-heading"><h3>{{ tr("客户信息") }}</h3><span class="pi-muted">{{ tr("带 * 的为必填项") }}</span></div>
                 <div class="pi-draft-grid">
-                  <el-form-item :label='tr("订单客户")' required data-draft-field="customer" :error="fieldError('customer')"><el-select v-model="draft.customerId" :aria-label='tr("订单客户")' :loading="customerBusy || optionsBusy" @change="chooseCustomer" :disabled="editingRevision || fixedItems && !fromLocks" filterable :placeholder='tr("搜索或选择客户")'><el-option v-for="customer in options.customers" :key="customer.id" :value="customer.id" :label="customer.code + ' · ' + customer.name" /></el-select></el-form-item>
+                  <el-form-item :label='tr("订单客户")' required data-draft-field="customer" :error="fieldError('customer')"><el-select v-model="draft.customerId" :aria-label='tr("订单客户")' :loading="customerBusy || optionsBusy" @change="chooseCustomer" :disabled="hasModelLockSource || editingRevision || fixedItems && !fromLocks" filterable :placeholder='tr("搜索或选择客户")'><el-option v-for="customer in options.customers" :key="customer.id" :value="customer.id" :label="customer.code + ' · ' + customer.name" /></el-select></el-form-item>
                   <div v-if="draft.document.business" class="pi-draft-grid" data-draft-field="warehouse">
                   <el-form-item :label='tr("出库仓库（不同仓库分别开 PI）")' required :error="fieldError('warehouse')"><el-select v-model="draft.document.business.warehouseId" :disabled="europe || editingRevision && Boolean(detail?.document?.business)" filterable :placeholder='tr("先选择实际出库仓库")' @change="changeWarehouse"><el-option v-for="warehouse in options.warehouses || []" :key="warehouse.id" :value="warehouse.id" :label="warehouse.name" /></el-select></el-form-item>
                   <el-form-item :label='tr("履约配置")' :required="requiresProfile" data-draft-field="fulfillmentProfile" :error="fieldError('fulfillmentProfile')"><el-select :model-value="draft.document.business.fulfillmentProfileId" :clearable="!requiresProfile" filterable :loading="profilesLoading" :disabled="!selectedWarehouseId || editingRevision || optionsBusy || profilesLoading" :placeholder="!selectedWarehouseId ? tr('请先选择出库仓库') : requiresProfile ? tr('选择适用于当前仓库和贸易类型的配置') : tr('历史单据可沿用原规则')" @change="chooseProfile"><el-option v-for="p in selectableProfiles" :key="p.id" :value="p.id" :label="`${p.name} · ${p.version}`" /></el-select></el-form-item>
@@ -1400,18 +1411,27 @@ onBeforeUnmount(() => {
                   <el-form-item v-if="!fromLocks && !hasBoundOrders && draft.document.business" :label='tr("订单来源")' required data-draft-field="orderSource" :error="fieldError('orderSource')">
                     <el-radio-group v-model="draft.document.business.orderSource" :aria-label='tr("订单来源")' @change="changeOrderSource"><el-radio value="EXISTING_ORDER">{{ tr("关联已有订单") }}</el-radio><el-radio value="NEW_BUSINESS">{{ tr("无原订单的新业务") }}</el-radio></el-radio-group>
                   </el-form-item>
-                  <el-alert v-if="fromLocks" :title='tr(selectedLocks.some(lock => lock.lockRequestId) ? "商品数量沿用本批各 SKU 的预锁数量。" : "商品数量按所选锁定的本次转出数量汇总，可在来源锁定表中调整。")' type="info" :closable="false" />
+                  <el-alert v-if="fromLocks && !hasModelLockSource" :title='tr(selectedLocks.some(lock => lock.lockRequestId) ? "商品数量沿用本批各 SKU 的预锁数量。" : "商品数量按所选锁定的本次转出数量汇总，可在来源锁定表中调整。")' type="info" :closable="false" />
                   <el-alert v-else-if="!hasBoundOrders && draft.document.business?.orderSource === 'NEW_BUSINESS'" :title='tr("仅用于没有原订单的新业务。发出 PI 后付款达到收款门槛，或客户收到货后付款获批后，按所选仓库保留库存并生成关联订单；已有锁单或订单请使用对应入口。")' type="warning" :closable="false" />
                   <div class="pi-draft-grid">
                     <el-form-item v-if="!fromLocks && (draft.sourceOrderId || !hasBoundOrders && draft.document.business?.orderSource === 'EXISTING_ORDER')" :label='tr("来源销售订单")' required data-draft-field="sourceOrder" :error="fieldError('sourceOrder')"><el-select v-model="draft.sourceOrderId" :aria-label='tr("来源销售订单")' clearable filterable :disabled="!draft.customerId || hasBoundOrders || editingRevision" :placeholder='tr("先选择客户，再选择原订单")' @change="chooseSourceOrder"><el-option v-for="order in filteredOrders" :key="order.id" :value="order.id" :label="order.orderNo" /></el-select><p class="pi-field-help">{{ tr("自动带入原订单的所属客户、SKU 和数量，复用原库存占用。") }}<template v-if="scenarioSalesType">{{ trInline("仅显示已确定为「") }}{{ tr(salesTypeLabel(scenarioSalesType)) }}{{ trInline("」的订单") }}<template v-if="hiddenTypeOrders">{{ trInline("，该客户另有") }} {{ hiddenTypeOrders }} {{ trInline("笔其他类型或待选类型订单未显示（请先在订单办理中选择类型）") }}</template>。</template></p></el-form-item>
-                    <el-form-item :label='tr("所属客户")'><el-select v-model="draft.agentId" :aria-label='tr("所属客户")' :disabled="editingRevision || fixedItems && !fromLocks" clearable filterable :placeholder='tr("选择所属客户，关联订单后自动带入")'><el-option v-for="agent in options.agents" :key="agent.id" :value="agent.id" :label="agent.code + ' · ' + agent.name" /></el-select></el-form-item>
+                    <el-form-item :label='tr("所属客户")'><el-select v-model="draft.agentId" :aria-label='tr("所属客户")' :disabled="hasModelLockSource || editingRevision || fixedItems && !fromLocks" clearable filterable :placeholder='tr("选择所属客户，关联订单后自动带入")'><el-option v-for="agent in options.agents" :key="agent.id" :value="agent.id" :label="agent.code + ' · ' + agent.name" /></el-select></el-form-item>
                   </div>
                 </div>
               </section>
+              <section class="pi-form-card">
+                <el-form-item :label='tr("客户需求 / PI 备注")'>
+                  <p v-if="originalRequirement" class="pi-field-help" style="white-space: pre-wrap">{{ tr("原单客户需求") }} · {{ originalRequirement }}</p>
+                  <el-input v-model="draft.remark" :aria-label='tr("客户需求 / PI 备注")' type="textarea" :rows="2" maxlength="1000" show-word-limit
+                    :placeholder='tr("填写与客户确认的规格、包装或交付要求，保存后列入 PI。")'
+                    @blur="!draft.remark.trim() && originalRequirement && (draft.remark = originalRequirement)" />
+                </el-form-item>
+              </section>
               <section class="pi-form-card" data-draft-field="items">
-                <div class="pi-section-heading"><div><h3>{{ tr("商品明细") }} <span class="pi-count-badge">{{ draft.items.length }}</span></h3><p>{{ fromLocks ? tr('从下方锁定中选择商品，再填写单价。') : tr('选择 SKU 后填写数量与单价，图片在保存时带入。') }}</p></div><el-button :disabled="fixedItems || draft.items.length >= 100" @click="draft.items.push(newItem())">{{ tr("＋ 添加商品") }}</el-button></div>
+                <div class="pi-section-heading"><div><h3>{{ tr("商品明细") }} <span class="pi-count-badge">{{ draft.items.length }}</span></h3><p>{{ hasModelLockSource ? tr('已带入锁定数量和所选规格，请填写单价。') : fromLocks ? tr('从下方锁定中选择商品，再填写单价。') : tr('选择 SKU 后填写数量与单价，图片在保存时带入。') }}</p></div><el-button :disabled="fixedItems || draft.items.length >= 100" @click="draft.items.push(newItem())">{{ tr("＋ 添加商品") }}</el-button></div>
                 <el-alert v-if="editingRevision && fixedItems" :title='tr("数量和移除商品在确认修订时生效，不能少于已发数量；新增 SKU 须选择来源锁定。")' type="info" :closable="false" />
       <section data-draft-field="locks" class="pi-lock-selection" v-if="fromLocks || revisionFulfillment && canManageReservation">
+        <template v-if="!hasModelLockSource">
         <p v-if="fromLocks" class="pi-hint">{{ tr("选择同一次预锁中的任意 SKU 即可带入整批，保存后生成一个订单号和一份 PI 草稿。") }}</p>
         <p v-if="revisionFulfillment" class="pi-hint">{{ tr("修订新增 SKU 时选择同客户的预锁批次，并将这些数量计入下方商品明细。确认修订后转入履约订单。") }}</p>
         <div class="pi-filters"><el-input v-model="lockKeyword" :placeholder='tr("按锁定单号或 SKU 搜索")' /><el-button :disabled="!draft.customerId" :loading="lockBusy" @click="lockPage = 1; loadLocks()">{{ tr("查找来源锁定") }}</el-button></div>
@@ -1432,6 +1452,7 @@ onBeforeUnmount(() => {
           <el-table-column :label='tr("选择")' width="110"><template #default="{ row }"><el-button link :disabled="lockBusy || selectedLocks.some(item => item.id === row.id)" @click="selectLock(row)">{{ tr(row.lockRequestId ? "加入整批" : "加入") }}</el-button></template></el-table-column>
         </el-table>
         <el-pagination v-model:current-page="lockPage" :total="lockTotal" :page-size="20" layout="total, prev, pager, next" @current-change="loadLocks" />
+        </template>
         <el-table v-if="selectedLocks.length" :data="selectedLocks">
           <RecordIdColumn />
           <el-table-column prop="lockNo" :label='tr("已选来源")' min-width="180" />
@@ -1444,7 +1465,7 @@ onBeforeUnmount(() => {
                 :min="1" :max="row.remainingQty" :precision="0" @change="syncLockItems" />
             </template>
           </el-table-column>
-          <el-table-column :label='tr("操作")' width="80">
+          <el-table-column v-if="!hasModelLockSource" :label='tr("操作")' width="80">
             <template #default="{ row }"><el-button link type="danger" @click="removeLock(row.id)">{{ tr(row.lockRequestId ? "移除整批" : "移除") }}</el-button></template>
           </el-table-column>
         </el-table>
@@ -1477,12 +1498,12 @@ onBeforeUnmount(() => {
                 <el-form-item :label='tr("交付条款")' required data-draft-field="deliveryTerms" :error="fieldError('deliveryTerms')"><el-input v-model="draft.document.deliveryTerms" :aria-label='tr("交付条款")' type="textarea" :rows="3" maxlength="2000" :placeholder='tr("填写交货地点、交付责任及其他约定")' /></el-form-item>
                 <div class="pi-draft-grid"><el-form-item :label='tr("计划发货日期")'><el-date-picker v-model="draft.plannedShipDate" :aria-label='tr("计划发货日期")' type="date" value-format="YYYY-MM-DD" :placeholder='tr("选择日期")' /></el-form-item><el-form-item :label='tr("运输方式")' required data-draft-field="transportMode" :error="fieldError('transportMode')"><el-input v-model="draft.document.transportMode" :aria-label='tr("运输方式")' maxlength="100" :placeholder='tr("填写实际运输方式，例如卡车运输或客户自提")' /></el-form-item><el-form-item :label='tr("开单日期")' required data-draft-field="issueDate" :error="fieldError('issueDate')"><el-date-picker v-model="draft.document.issueDate" :aria-label='tr("开单日期")' type="date" value-format="YYYY-MM-DD" /></el-form-item><el-form-item :label='tr("有效期至")' required data-draft-field="validUntil" :error="fieldError('validUntil')"><el-date-picker v-model="draft.document.validUntil" :aria-label='tr("有效期至")' type="date" value-format="YYYY-MM-DD" /></el-form-item><el-form-item v-if="draft.tradeType === 'EXPORT' || draft.document.tradeTerms" :label='tr("贸易术语（选填）")' data-draft-field="tradeTerms" :error="fieldError('tradeTerms')" class="pi-span-two"><el-input v-model="draft.document.tradeTerms" :aria-label='tr("贸易术语")' maxlength="100" :placeholder='tr("非欧盟或涉及报关时按合同填写，例如 DDP、DAP")' /><span class="pi-field-help">{{ tr("欧盟地区采用卡车运输或客户自提且无贸易术语约定时可留空。") }}</span></el-form-item><el-form-item :label='tr("收货地址")' required data-draft-field="shippingAddress" :error="fieldError('shippingAddress')" class="pi-span-two"><el-input v-model="draft.document.shippingAddress" :aria-label='tr("收货地址")' type="textarea" :rows="2" maxlength="1000" :placeholder='tr("从客户资料带入，可针对本单修改")' /></el-form-item><el-form-item v-if="draft.document.business?.salesChannel === 'CZECH_PI' || draft.document.dispatchAddress" :label='tr("发货地址 Dispatch Address（选填）")' class="pi-span-two"><el-input v-model="draft.document.dispatchAddress" :aria-label='tr("发货地址")' type="textarea" :rows="2" maxlength="1000" :placeholder='tr("实际发货仓库名称及地址，显示在 France_1104_PI 的 Dispatch Address")' /></el-form-item><el-form-item v-if="draft.document.business?.salesChannel === 'CHINA_SALES' || draft.document.productCategory" :label='tr("单据品类标题（选填）")' class="pi-span-two"><el-input v-model="draft.document.productCategory" :aria-label='tr("单据品类标题")' maxlength="120" :placeholder='tr("显示在 INVOICE 下方，例如 EBIKE and FRAME")' /></el-form-item></div>
               </section>
-              <section class="pi-form-card"><details class="pi-disclosure pi-fees-disclosure" data-draft-field="fees" :open="feesExpanded" @toggle="feesExpanded = ($event.target as HTMLDetailsElement).open"><summary><span><strong>{{ tr("整单折扣与费用") }}</strong><small>{{ tr("有运费、税费或额外折扣时填写") }}</small></span><span>{{ tr("按需展开") }}</span></summary><div class="pi-draft-grid"><el-form-item :label='tr("全单追加折扣")'><PiFeeInput v-model="draft.discountAmount" :aria-label='tr("全单追加折扣")' /></el-form-item><el-form-item :label='tr("全单追加税费")'><PiFeeInput v-model="draft.taxAmount" :aria-label='tr("全单追加税费")' /></el-form-item><el-form-item :label='tr("运费")'><PiFeeInput v-model="draft.freightAmount" :aria-label='tr("运费")' /></el-form-item><el-form-item :label='tr("其他费用")'><PiFeeInput v-model="draft.otherFeeAmount" :aria-label='tr("其他费用")' /></el-form-item></div></details><el-form-item :label='tr("备注（选填）")'><el-input v-model="draft.remark" :aria-label='tr("PI 备注")' type="textarea" :rows="2" maxlength="1000" show-word-limit /></el-form-item></section>
+              <section class="pi-form-card"><details class="pi-disclosure pi-fees-disclosure" data-draft-field="fees" :open="feesExpanded" @toggle="feesExpanded = ($event.target as HTMLDetailsElement).open"><summary><span><strong>{{ tr("整单折扣与费用") }}</strong><small>{{ tr("有运费、税费或额外折扣时填写") }}</small></span><span>{{ tr("按需展开") }}</span></summary><div class="pi-draft-grid"><el-form-item :label='tr("全单追加折扣")'><PiFeeInput v-model="draft.discountAmount" :aria-label='tr("全单追加折扣")' /></el-form-item><el-form-item :label='tr("全单追加税费")'><PiFeeInput v-model="draft.taxAmount" :aria-label='tr("全单追加税费")' /></el-form-item><el-form-item :label='tr("运费")'><PiFeeInput v-model="draft.freightAmount" :aria-label='tr("运费")' /></el-form-item><el-form-item :label='tr("其他费用")'><PiFeeInput v-model="draft.otherFeeAmount" :aria-label='tr("其他费用")' /></el-form-item></div></details></section>
             </section>
             <section v-if="draftStep === 2" class="pi-draft-step">
               <div class="pi-step-heading"><span class="pi-eyebrow">STEP 03</span><h2>{{ tr("最后，核对一下。") }}</h2><p>{{ tr("本次仅保存草稿，不会发布单据或触发收款、放行。") }}</p></div>
               <section class="pi-form-card"><div class="pi-section-heading"><h3>{{ tr("客户与商品") }}</h3><el-button text type="primary" @click="goToDraftStep(0)">{{ tr("返回修改") }}</el-button></div><dl class="pi-detail-grid"><div><dt>{{ tr("订单客户") }}</dt><dd>{{ selectedCustomer?.name }}</dd></div><div><dt>{{ tr("贸易 / 币种") }}</dt><dd>{{ draft.tradeType === 'EXPORT' ? tr('外销') : tr('内销') }} · {{ draft.currencyCode.toUpperCase() }}</dd></div><div><dt>{{ tr("所属客户") }}</dt><dd>{{ selectedAgent?.name || tr('未关联') }}</dd></div><div><dt>{{ tr("来源订单") }}</dt><dd>{{ options.orders.find(order => order.id === draft.sourceOrderId)?.orderNo || (fromLocks ? tr('由来源锁定生成') : hasBoundOrders ? tr('已关联履约订单') : draft.document.business?.orderSource === 'NEW_BUSINESS' ? tr('新业务，收款达标后自动生成') : tr('请选择来源订单')) }}</dd></div></dl><div class="pi-review-items"><article v-for="item in draft.items" :key="item.key"><div><strong>{{ options.skus.find(sku => sku.id === item.skuId)?.skuCode }}</strong><span>{{ options.skus.find(sku => sku.id === item.skuId)?.productName }}</span><small>{{ item.quantity }} {{ item.unit }} × {{ money(item.unitPrice) }} {{ trInline("· 折扣") }} {{ money(item.discountAmount) }} {{ trInline("· 税费") }} {{ money(item.taxAmount) }}</small></div><strong>{{ lineTotal(item) == null ? '—' : fromCents(lineTotal(item)!) }}</strong></article></div><p v-if="selectedLocks.length" class="pi-field-help">{{ trInline("关联") }} {{ selectedLocks.length }} {{ trInline("笔来源锁定，沿用原截止时间。") }}</p></section>
-              <section class="pi-form-card"><div class="pi-section-heading"><h3>{{ tr("交易与交付") }}</h3><el-button text type="primary" @click="goToDraftStep(1)">{{ tr("返回修改") }}</el-button></div><dl class="pi-detail-grid"><div><dt>{{ tr("模板") }}</dt><dd>{{ draft.document.templateCode }} · {{ draft.document.templateVersion }}</dd></div><div><dt>{{ tr("卖方") }}</dt><dd>{{ draft.document.sellerName }}</dd></div><div><dt>{{ tr("收款人") }}</dt><dd>{{ draft.document.beneficiary }}</dd></div><div><dt>{{ tr("收款银行 / 账号") }}</dt><dd>{{ draft.document.bankName }}<br />{{ draft.document.bankAccount }}</dd></div><div><dt>{{ tr("库存保留门槛") }}</dt><dd>{{ draft.currencyCode.toUpperCase() }} {{ money(draft.depositRequiredAmount) }}</dd></div><div><dt>{{ tr("发货放行门槛") }}</dt><dd>{{ draft.currencyCode.toUpperCase() }} {{ money(draft.shipmentRequiredAmount.trim() || '0') }}</dd></div><div class="pi-span-two"><dt>{{ tr("付款条款") }}</dt><dd>{{ draft.document.paymentTerms }}</dd></div><div class="pi-span-two"><dt>{{ tr("交付条款") }}</dt><dd>{{ draft.document.deliveryTerms }}</dd></div><div><dt>{{ tr("计划发货 / 运输方式") }}</dt><dd>{{ draft.plannedShipDate || tr('待补充') }} · {{ draft.document.transportMode || tr('待补充') }}</dd></div><div><dt>{{ tr("开单日期 / 有效期") }}</dt><dd>{{ draft.document.issueDate || tr('待补充') }} / {{ draft.document.validUntil || tr('待补充') }}</dd></div><div v-if="draft.tradeType === 'EXPORT'"><dt>{{ tr("贸易术语") }}</dt><dd>{{ draft.document.tradeTerms || tr('未填写 / 不适用') }}</dd></div><div class="pi-span-two"><dt>{{ tr("收货地址") }}</dt><dd>{{ draft.document.shippingAddress || tr('待补充') }}</dd></div><div v-if="draft.remark" class="pi-span-two"><dt>{{ tr("备注") }}</dt><dd>{{ draft.remark }}</dd></div></dl></section>
+              <section class="pi-form-card"><div class="pi-section-heading"><h3>{{ tr("交易与交付") }}</h3><el-button text type="primary" @click="goToDraftStep(1)">{{ tr("返回修改") }}</el-button></div><dl class="pi-detail-grid"><div><dt>{{ tr("模板") }}</dt><dd>{{ draft.document.templateCode }} · {{ draft.document.templateVersion }}</dd></div><div><dt>{{ tr("卖方") }}</dt><dd>{{ draft.document.sellerName }}</dd></div><div><dt>{{ tr("收款人") }}</dt><dd>{{ draft.document.beneficiary }}</dd></div><div><dt>{{ tr("收款银行 / 账号") }}</dt><dd>{{ draft.document.bankName }}<br />{{ draft.document.bankAccount }}</dd></div><div><dt>{{ tr("库存保留门槛") }}</dt><dd>{{ draft.currencyCode.toUpperCase() }} {{ money(draft.depositRequiredAmount) }}</dd></div><div><dt>{{ tr("发货放行门槛") }}</dt><dd>{{ draft.currencyCode.toUpperCase() }} {{ money(draft.shipmentRequiredAmount.trim() || '0') }}</dd></div><div class="pi-span-two"><dt>{{ tr("付款条款") }}</dt><dd>{{ draft.document.paymentTerms }}</dd></div><div class="pi-span-two"><dt>{{ tr("交付条款") }}</dt><dd>{{ draft.document.deliveryTerms }}</dd></div><div><dt>{{ tr("计划发货 / 运输方式") }}</dt><dd>{{ draft.plannedShipDate || tr('待补充') }} · {{ draft.document.transportMode || tr('待补充') }}</dd></div><div><dt>{{ tr("开单日期 / 有效期") }}</dt><dd>{{ draft.document.issueDate || tr('待补充') }} / {{ draft.document.validUntil || tr('待补充') }}</dd></div><div v-if="draft.tradeType === 'EXPORT'"><dt>{{ tr("贸易术语") }}</dt><dd>{{ draft.document.tradeTerms || tr('未填写 / 不适用') }}</dd></div><div class="pi-span-two"><dt>{{ tr("收货地址") }}</dt><dd>{{ draft.document.shippingAddress || tr('待补充') }}</dd></div><div v-if="draft.remark" class="pi-span-two"><dt>{{ tr("客户需求 / PI 备注") }}</dt><dd style="white-space: pre-wrap">{{ draft.remark }}</dd></div></dl></section>
               <div class="pi-save-notice"><strong>{{ tr("保存后还可以继续编辑") }}</strong><p>{{ tr("客户发布、收款确认与发货放行仍须在 PI 详情中分别操作。") }}</p></div>
             </section>
           </el-form>
@@ -1536,7 +1557,7 @@ onBeforeUnmount(() => {
           <p v-if="internal && detail.reservationStatus === 'FULFILLED'" class="pi-hint">{{ tr("来源订单已履约。需要撤销出库时，请先核对订单占用及可撤销条件。") }}<a v-if="allowed('ORDER_READ')" href="/orders">{{ tr("查看销售订单") }}</a></p>
           <el-alert v-if="detail.status === 'CANCELLED' && detail.remark?.startsWith('自动取消：')" :title='tr("PI已自动取消")' :description="detail.remark" type="warning" :closable="false" show-icon />
           <p class="pi-hint">{{ trInline("库存占用：") }}{{ tr(reservationLabel(detail.reservationStatus, isAgent)) }}</p>
-          <el-descriptions :column="2" border><el-descriptions-item :label='tr("所属客户")'>{{ detail.agentName || '—' }}</el-descriptions-item><el-descriptions-item :label='tr("计划发货")'>{{ detail.plannedShipDate || '—' }}</el-descriptions-item><el-descriptions-item :label='tr("创建时间")'>{{ detail.createdAt }}</el-descriptions-item><el-descriptions-item :label='tr("备注")'>{{ detail.remark || '—' }}</el-descriptions-item></el-descriptions>
+          <el-descriptions :column="2" border><el-descriptions-item :label='tr("所属客户")'>{{ detail.agentName || '—' }}</el-descriptions-item><el-descriptions-item :label='tr("计划发货")'>{{ detail.plannedShipDate || '—' }}</el-descriptions-item><el-descriptions-item :label='tr("创建时间")'>{{ detail.createdAt }}</el-descriptions-item><el-descriptions-item :label='tr("客户需求 / PI 备注")'>{{ detail.remark || '—' }}</el-descriptions-item></el-descriptions>
           <p v-if="detailProfile">{{ trInline("履约配置：") }}{{ detailProfile.name }} · {{ detailProfile.version }}{{ trInline("；收款主体：") }}{{ detailProfile.collectionEntity }}<span v-if="detail.document?.business?.paymentDueDate">{{ trInline("；付款到期：") }}{{ detail.document.business.paymentDueDate }}</span></p>
           <PiManualWorkflowPanel v-if="internal && manualWorkflow" :workflow="workflow" :busy="workflowBusy || workflowActionBusy || actionBusy" :error="workflowError || releaseError" :can-write="canWrite" :can-release="canRelease" :pi-status="detail.status" @complete="completeWorkflow" @confirm-pi="handleWorkflowAction('CONFIRM_PI')" @release="releaseManualPi" />
           <PiWorkflowPanel v-if="internal && !manualWorkflow" :related-actions="workflowRelatedActions" :workflow="workflow" :rules="detailProfile?.rules" :busy="workflowBusy" :error="workflowError" :action-busy="workflowActionBusy || actionBusy" :can-write="canWrite" :can-pay="canPay" :can-release="canRelease" :can-logistics="canLogistics" :can-after-sales="canAfterSales" :pi-id="detail.id" :logistics="detail.logistics" :domestic-shipment="detail.document?.business?.domesticShipment" :china-export="detailIsChinaExport" :pi-status="detail.status" :currency-code="detail.currencyCode" :gate-met="gateMet" :reservation-blocked="reservationBlocked" @action="handleWorkflowAction" @complete="completeWorkflow" @related="openRelatedSection" @production-update="recordProductionUpdate" @after-sales="emit('navigate', 'after-sales')" />

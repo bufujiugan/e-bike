@@ -150,6 +150,8 @@ public class InventoryLockServiceImpl implements InventoryLockService {
 
     private static String customerRequestHash(Long customerId, Long agentId, CustomerLockRequest request) {
         String payload = "CUSTOMER_MODEL:" + customerId + ":" + agentId + ":" + request.modelId() + ":" + request.quantity();
+        // 无需求说明时保留旧请求的摘要，历史客户端重试可取回原锁定。
+        if (request.customerRequirement() != null) payload += ":" + request.customerRequirement();
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {

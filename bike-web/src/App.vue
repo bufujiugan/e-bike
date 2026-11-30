@@ -21,7 +21,7 @@ import ProductionManager from './components/ProductionManager.vue'
 import TraceQuery from './components/TraceQuery.vue'
 import { hasAnyPermission, hasPermission, hasRole, isSuperAdmin } from './permissions'
 import type { CustomerStatusView } from './customer-status-api'
-import { reservationLabel, type ReservationStatus } from './pi-api'
+import { piApi, reservationLabel, type PiLockOption, type ReservationStatus } from './pi-api'
 import type { NavGroup, NavItem } from './config/page-presentation'
 
 const SkuInventoryPanel = defineAsyncComponent(() => import('./components/SkuInventoryPanel.vue'))
@@ -473,7 +473,37 @@ function locateLinkedOrder(orderNo: string) {
   linkedOrdersVisible.value = false
   journeyOrderNo.value = orderNo
 }
-const lockOrderForm = reactive({ lockId: 0, lockNo: '', quantity: 1, remaining: 1, fixedCustomer: false, skuCode: '', customerId: null as number | null, agentId: null as number | null, plannedShipDate: '', requestId: '', salesType: '' as '' | SalesType, europeTradeType: 'EXPORT' as 'DOMESTIC' | 'EXPORT' })
+const lockOrderForm = reactive({ lockId: 0, lockNo: '', quantity: 1, remaining: 1, fixedCustomer: false, customerRequirement: '', modelName: '', skuCode: '', customerId: null as number | null, agentId: null as number | null, plannedShipDate: '', requestId: '', salesType: '' as '' | SalesType, europeTradeType: 'EXPORT' as 'DOMESTIC' | 'EXPORT' })
+const modelSkuOptions = ref<PiLockOption[]>([])
+const chosenModelSkuId = ref<number>()
+const modelSkuBusy = ref(false)
+const modelSkuError = ref('')
+const choosingModelSku = computed(() => !lockOrderForm.skuCode && ['EXPORT', 'EUROPE'].includes(lockOrderForm.salesType))
+const chosenModelSku = computed(() => modelSkuOptions.value.find(sku => sku.skuId === chosenModelSkuId.value))
+const maxLockTransfer = computed(() => chosenModelSku.value && choosingModelSku.value ? chosenModelSku.value.remainingQty : lockOrderForm.remaining)
+const validModelTransfer = computed(() => lockOrderForm.customerId && chosenModelSku.value &&
+  Number.isInteger(lockOrderForm.quantity) && lockOrderForm.quantity > 0 && lockOrderForm.quantity <= maxLockTransfer.value)
+let modelSkuQuery = 0
+async function loadModelSkuOptions() {
+  const version = ++modelSkuQuery
+  modelSkuOptions.value = []
+  chosenModelSkuId.value = undefined
+  modelSkuError.value = ''
+  modelSkuBusy.value = choosingModelSku.value && lockOrderVisible.value
+  if (!modelSkuBusy.value) return
+  try {
+    const options = await piApi.modelLockSkuOptions(lockOrderForm.lockId)
+    if (version !== modelSkuQuery) return
+    modelSkuOptions.value = options
+    if (options.length === 1) chosenModelSkuId.value = options[0].skuId
+  } catch (error) {
+    if (version === modelSkuQuery) modelSkuError.value = axios.isAxiosError(error) ? error.response?.data?.message || tr('规格加载失败') : tr('规格加载失败')
+  } finally {
+    if (version === modelSkuQuery) modelSkuBusy.value = false
+  }
+}
+watch([choosingModelSku, lockOrderVisible, () => lockOrderForm.lockId], loadModelSkuOptions)
+watch(maxLockTransfer, maximum => { if (lockOrderForm.quantity > maximum) lockOrderForm.quantity = maximum })
 const canMergeLockSources = computed(() => domesticSkuCreationEnabled.value && Boolean(lockOrderForm.skuCode))
 const hasBatchLockSelection = ref(false)
 const canSelectLockSources = computed(() => Boolean(lockOrderForm.skuCode) &&
@@ -523,12 +553,12 @@ function canRenewOrderReservation(row: string[]) {
 function continueLockToPi() {
   const salesType = lockOrderForm.salesType
   if (salesType !== 'EXPORT' && salesType !== 'EUROPE') return
-  if (canSelectLockSources.value && !validLockSources.value) return
+  if (choosingModelSku.value && !validModelTransfer.value || canSelectLockSources.value && !validLockSources.value) return
   const customer = masterOptions.customers.find((item: { id: number }) => item.id === lockOrderForm.customerId) as { name?: string } | undefined
   const sources = canSelectLockSources.value
     ? selectedLockSources.value.map(({ id, lockNo, quantity }) => ({ lockId: id, lockNo, quantity }))
-    : [{ lockId: lockOrderForm.lockId, lockNo: lockOrderForm.lockNo }]
-  setSalesIntent({ kind: 'lock', salesType, sources, wholeBatch: hasBatchLockSelection.value, europeTradeType: salesType === 'EUROPE' ? lockOrderForm.europeTradeType : undefined,
+    : [{ lockId: lockOrderForm.lockId, lockNo: lockOrderForm.lockNo, quantity: lockOrderForm.quantity }]
+  setSalesIntent({ kind: 'lock', salesType, sources, modelSku: choosingModelSku.value ? chosenModelSku.value : undefined, wholeBatch: hasBatchLockSelection.value, europeTradeType: salesType === 'EUROPE' ? lockOrderForm.europeTradeType : undefined,
     customerId: lockOrderForm.customerId, customerName: customer?.name })
   lockOrderVisible.value = false
   navigate(salesTypeNavKey(salesType))
@@ -1137,7 +1167,7 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
       }
       const customers = await axios.get('/api/master/customers', authConfig())
       masterOptions.customers = customers.data.data.filter((customer: {status: string}) => customer.status === 'ENABLED')
-      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
+      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), modelName: lock.modelName, customerRequirement: !lock.skuId && lock.lockRequestId ? lock.remark || '' : '', skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
       hasBatchLockSelection.value = Boolean(lock.skuCode) && lock.lockRequestId != null
       lockSourceOptions.value = []
       lockSourceChoice.value = undefined
@@ -1636,15 +1666,29 @@ async function submitPrimaryAction() {
       <template #footer><el-button :disabled="actionKind === 'part' && actionSubmitting" @click="actionDialogVisible = false">{{ tr("取消") }}</el-button><el-button type="primary" :loading="actionSubmitting" @click="submitPrimaryAction">{{ tr("保存") }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="lockOrderVisible" :title='tr("锁定转单 · 选择销售去向")' width="min(800px, 96vw)" :close-on-click-modal="false">
-      <p>{{ trInline("来源：") }}{{ lockOrderForm.lockNo }}<template v-if="lockOrderForm.skuCode"> · {{ lockOrderForm.skuCode }}</template></p>
+      <p>{{ trInline("来源：") }}{{ lockOrderForm.lockNo }}<template v-if="lockOrderForm.skuCode"> · {{ lockOrderForm.skuCode }}</template><template v-else> · {{ lockOrderForm.modelName }} · {{ tr("剩余") }} {{ lockOrderForm.remaining }} {{ tr("台") }}</template></p>
       <div class="lock-sales-types" role="radiogroup" :aria-label='tr("转单去向")'>
         <button v-for="option in salesTypeOptions" :key="option.value" type="button" role="radio" :aria-checked="lockOrderForm.salesType === option.value" :class="{ active: lockOrderForm.salesType === option.value }"
           :disabled="option.value === 'DOMESTIC' && hasBatchLockSelection && !canMergeLockSources" @click="lockOrderForm.salesType = option.value">
           <strong>{{ tr(option.title) }}</strong><small>{{ tr(option.menu) }} {{ trInline("· 模板：") }}{{ option.template }}</small><span>{{ tr(option.description) }}</span>
         </button>
       </div>
-      <el-form v-if="canSelectLockSources || lockOrderForm.salesType === 'DOMESTIC'" label-width="100px">
+      <el-form v-if="canSelectLockSources || choosingModelSku || lockOrderForm.salesType === 'DOMESTIC'" label-width="100px">
         <el-form-item :label='tr("客户")'><el-select v-model="lockOrderForm.customerId" :disabled="lockOrderForm.fixedCustomer" filterable><el-option v-for="customer in masterOptions.customers" :key="customer.id" :value="customer.id" :label="`${customer.code} · ${customer.name}`" /></el-select></el-form-item>
+        <el-form-item v-if="choosingModelSku && lockOrderForm.customerRequirement" :label='tr("原单客户需求")'>
+          <span style="white-space: pre-wrap">{{ lockOrderForm.customerRequirement }}</span>
+        </el-form-item>
+        <el-form-item v-if="choosingModelSku" :label='tr("商品规格")'>
+          <el-select v-model="chosenModelSkuId" :aria-label='tr("商品规格")' :loading="modelSkuBusy" filterable
+            :disabled="!modelSkuOptions.length" :placeholder='tr("选择该车型的 SKU")'>
+            <el-option v-for="sku in modelSkuOptions" :key="sku.skuId" :value="sku.skuId"
+              :label="[sku.skuCode, sku.productName, sku.specification, tr('可转 {count} 台', { count: sku.remainingQty })].filter(Boolean).join(' · ')" />
+          </el-select>
+          <div v-if="!modelSkuBusy && !modelSkuOptions.length" role="status">
+            {{ modelSkuError || tr("该车型暂无有库存的 SKU，请核对该车型的入库规格。") }}
+            <el-button link @click="loadModelSkuOptions">{{ tr("重新查询") }}</el-button>
+          </div>
+        </el-form-item>
         <template v-if="canSelectLockSources">
           <el-form-item v-if="!hasBatchLockSelection" :label='tr("锁定来源")'>
             <el-select v-model="lockSourceChoice" filterable remote :remote-method="loadLockSourceOptions"
@@ -1672,9 +1716,9 @@ async function submitPrimaryAction() {
         </template>
         <el-form-item v-else :label='tr("本单转出数量")'>
           <el-input-number v-model="lockOrderForm.quantity" :aria-label='tr("本单转出数量")'
-            :min="1" :max="lockOrderForm.remaining" :precision="0" />
+            :min="1" :max="maxLockTransfer" :precision="0" />
           <div style="width: 100%">
-            {{ tr("本单最多可转 {quantity} 台。", { quantity: lockOrderForm.remaining }) }}
+            {{ tr("本单最多可转 {quantity} 台。", { quantity: maxLockTransfer }) }}
           </div>
         </el-form-item>
         <el-form-item v-if="lockOrderForm.salesType === 'DOMESTIC'" :label='tr("计划出库日")'><el-date-picker v-model="lockOrderForm.plannedShipDate" value-format="YYYY-MM-DD" /></el-form-item>
@@ -1694,7 +1738,7 @@ async function submitPrimaryAction() {
             <el-button @click="lockOrderVisible = false">{{ tr("取消") }}</el-button>
             <el-button v-if="lockOrderForm.salesType === 'DOMESTIC'" type="primary" :loading="lockOrderSubmitting"
               :disabled="canMergeLockSources && !validLockSources" @click="submitLockOrder">{{ tr("创建内销订单") }}</el-button>
-            <el-button v-else type="primary" :disabled="!lockOrderForm.salesType || canSelectLockSources && !validLockSources" @click="continueLockToPi">{{ lockOrderForm.salesType ? tr('前往生成 PI') : tr('请先选择去向') }}</el-button>
+            <el-button v-else type="primary" :disabled="!lockOrderForm.salesType || choosingModelSku && !validModelTransfer || canSelectLockSources && !validLockSources" @click="continueLockToPi">{{ lockOrderForm.salesType ? tr('前往生成 PI') : tr('请先选择去向') }}</el-button>
           </div>
         </div>
       </template>

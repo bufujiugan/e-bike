@@ -13,6 +13,35 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 @EnabledIfEnvironmentVariable(named="BIKE_MYSQL_TEST_URL",matches=".+")
 class PiConversionMysqlTest {
+    @Test void modelLockSelectsAnAvailableSkuAndPreservesItsOriginalHold() throws Exception {
+        try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
+            f.legacyLock(2);
+            long lockId = f.scalar("SELECT id FROM @inventory_lock WHERE lock_no='LEGACY'");
+            f.exec("INSERT INTO @sku_lock_request(operator_id,request_id,payload_hash) VALUES(1,'customer-model','test')");
+            f.exec("UPDATE @inventory_lock SET remark='Red frame, individual cartons',lock_request_id=(SELECT id FROM @sku_lock_request WHERE request_id='customer-model') WHERE id=" + lockId);
+            var options = f.tx(() -> f.piConversion.listModelLockSkuOptions(lockId));
+            assertThat(options).allSatisfy(row -> assertThat(row.get("customerRequirement")).isEqualTo("Red frame, individual cartons"));
+            assertThat(options).extracting(row -> row.get("skuCode")).containsExactly("BLUE", "RED");
+            var doc = new PiDocumentSnapshot("卖方",null,null,null,null,null,null,null,"预付","客户自提","DOMESTIC","1");
+            var sources = List.of(new PiConversionRequest.Source(lockId, 1));
+            java.util.function.LongFunction<PiConversionRequest> chooseSku = sku -> new PiConversionRequest("model-" + sku, sources,
+                    new PiCreateRequest(1L,9L,null,"DOMESTIC","CNY",null,null,null,null,BigDecimal.TEN,
+                            new BigDecimal("100"),null,doc,List.of(item(sku))));
+            code(() -> f.tx(() -> f.piConversion.convert(chooseSku.apply(12))), "ORDER_SKU_MISMATCH");
+            var request = chooseSku.apply(10);
+            var pi = f.tx(() -> f.piConversion.convert(request));
+            assertThat(f.tx(() -> f.pis.get(pi.getId())).getRemark()).isEqualTo("Red frame, individual cartons");
+            assertThat(f.tx(() -> f.piConversion.convert(request)).getId()).isEqualTo(pi.getId());
+            assertThat(f.scalar("SELECT converted_qty FROM @inventory_lock WHERE id=" + lockId)).isEqualTo(1);
+            assertThat(f.scalar("SELECT COUNT(*) FROM @domestic_order_lock_source s JOIN @inventory_lock l ON l.id=s.lock_id WHERE l.id=" + lockId + " AND s.sku_id=10 AND s.expires_at=l.expire_time")).isEqualTo(1);
+            assertThat(f.tx(() -> f.piConversion.listModelLockSkuOptions(lockId))).extracting(row -> row.get("skuCode")).containsExactly("BLUE");
+            code(() -> f.tx(() -> f.piConversion.convert(new PiConversionRequest("second-red", sources, request.pi()))), "SKU_INVENTORY_NOT_ENOUGH");
+            f.exec("UPDATE @inventory_lock SET expire_time=DATE_SUB(NOW(3),INTERVAL 1 SECOND) WHERE id=" + lockId);
+            code(() -> f.tx(() -> f.piConversion.convert(chooseSku.apply(11))), "INVENTORY_LOCK_EXPIRED");
+            assertThat(f.scalar("SELECT COUNT(*) FROM @pi")).isEqualTo(1);
+        }
+    }
+
     @Test void preRevisionSourcesConversionHashStillAcceptsTheOriginalRetryAfterUpgrade() throws Exception {
         try(var f=new SkuCommitmentMysqlTest.Fixture(true)) {
             var request=request(f);var draft=f.tx(()->f.piConversion.convert(request));

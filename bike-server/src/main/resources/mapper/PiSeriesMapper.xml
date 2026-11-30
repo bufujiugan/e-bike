@@ -16,6 +16,25 @@
     FROM bike_inventory_lock l JOIN bike_production_sku s ON s.id=l.sku_id LEFT JOIN bike_agent a ON a.id=l.agent_id
     WHERE <include refid="lockOptionsWhere"/> ORDER BY l.id LIMIT #{offset},20
   </select>
+  <select id="selectModelLockSkuOptions" resultType="map">
+    WITH physical AS (
+      SELECT pv.sku_id, COUNT(*) qty FROM bike_vehicle v JOIN bike_production_vehicle pv ON pv.vehicle_id=v.id
+      WHERE v.status=2 AND v.model_id=(SELECT product_model_id FROM bike_inventory_lock WHERE id=#{lockId})
+        AND NOT <include refid="com.bike.server.stock.InventoryPolicyMapper.quarantined"/> GROUP BY pv.sku_id
+    ), committed AS (
+      SELECT c.sku_id, SUM(c.qty) qty FROM (<include refid="com.bike.server.stock.InventoryPolicyMapper.skuCommitments"/>) c GROUP BY c.sku_id
+    )
+    SELECT l.id,l.lock_no lockNo,s.id skuId,s.sku_code skuCode,s.product_name productName,s.specification,
+      s.model_id modelId,l.agent_id agentId,a.agent_name agentName,l.expire_time expireTime,
+      CASE WHEN l.lock_request_id IS NOT NULL THEN l.remark END customerRequirement,
+      LEAST(l.lock_qty-l.converted_qty-l.released_qty,p.qty-COALESCE(c.qty,0)) remainingQty
+    FROM bike_inventory_lock l JOIN bike_product_model m ON m.id=l.product_model_id AND m.enabled=1
+      JOIN bike_production_sku s ON s.model_id=m.id AND s.enabled=1 JOIN physical p ON p.sku_id=s.id
+      LEFT JOIN committed c ON c.sku_id=s.id LEFT JOIN bike_agent a ON a.id=l.agent_id
+    WHERE l.id=#{lockId} AND l.scope_type='MODEL_LEGACY' AND p.qty&gt;COALESCE(c.qty,0)
+      AND l.status IN ('LOCKED','PARTIAL_CONVERTED') AND l.expire_time&gt;NOW(3) AND l.lock_qty&gt;l.converted_qty+l.released_qty
+    ORDER BY s.sku_code,s.id
+  </select>
   <select id="countLockOptions" resultType="long">SELECT COUNT(*) FROM bike_inventory_lock l
     JOIN bike_production_sku s ON s.id=l.sku_id WHERE <include refid="lockOptionsWhere"/></select>
   <select id="lockOptionSummary" resultType="map">

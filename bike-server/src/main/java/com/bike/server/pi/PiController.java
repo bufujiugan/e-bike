@@ -47,6 +47,11 @@ public class PiController {
         return ApiResponse.success("查询成功",conversions.options(customerId,agentId,anyAgent,keyword,page));
     }
 
+    @GetMapping("/model-locks/{lockId}/sku-options")
+    public ApiResponse<java.util.List<java.util.Map<String,Object>>> modelLockSkuOptions(@PathVariable long lockId) {
+        return ApiResponse.success("查询成功", conversions.listModelLockSkuOptions(lockId));
+    }
+
     @GetMapping("/lock-options/summary")
     public ApiResponse<java.util.Map<String,Object>> lockOptionSummary(@RequestParam long customerId,
             @RequestParam(required=false) Long agentId,@RequestParam(defaultValue="false") boolean anyAgent) {

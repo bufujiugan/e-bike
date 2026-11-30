@@ -16,6 +16,13 @@ public interface InventoryLockService {
     PageResponse<LegacyConversionAuditView> legacyConversions(long page,long pageSize);
 
     record CustomerLockRequest(@NotBlank @Size(max = 64) String requestId, @Positive long modelId,
-                               @Positive int quantity) {}
+                               @Positive int quantity, @Size(max = 500) String customerRequirement) {
+        public CustomerLockRequest {
+            customerRequirement = customerRequirement == null || customerRequirement.isBlank() ? null : customerRequirement.strip();
+        }
+        public CustomerLockRequest(String requestId, long modelId, int quantity) {
+            this(requestId, modelId, quantity, null);
+        }
+    }
     record CustomerLockReceipt(String lockNo, Instant expireTime) {}
 }

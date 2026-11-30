@@ -355,6 +355,8 @@ public class PiServiceImpl implements PiService {
         if(document!=null && !validator.validate(document).isEmpty())fail("PI_DOCUMENT_INVALID","客户单据资料格式不正确");
         long id;
         if (existing == null) {
+            if (request.sourceOrderId() != null)
+                request = request.withSourceRequirement(mapper.selectSubmittedCustomerRequirement(request.sourceOrderId()));
             String no = "PI" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
             if (mapper.insertPi(no, request, trade, currency, subtotal, discount, tax, freight,
                     total, deposit, shipment, serialize(document), request.agentId(),

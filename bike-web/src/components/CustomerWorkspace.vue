@@ -182,6 +182,7 @@ async function submit() {
 const lockTarget = ref<CustomerInventory | null>(null)
 const lockVisible = ref(false)
 const locking = ref(false)
+const lockRequirement = ref('')
 const lockQuantity = ref<number | undefined>(1)
 const lockRequestId = ref('')
 const lockError = ref('')
@@ -195,6 +196,7 @@ const lockQuantityValid = computed(() =>
 function openInventoryLock(row: CustomerInventory) {
   if (!props.canLock || locking.value || row.availableQty <= 0) return
   lockTarget.value = row
+  lockRequirement.value = ''
   lockQuantity.value = 1
   lockRequestId.value = createUuid()
   lockError.value = ''
@@ -211,6 +213,7 @@ async function submitInventoryLock() {
       requestId: lockRequestId.value,
       modelId: target.modelId,
       quantity: lockQuantity.value,
+      customerRequirement: lockRequirement.value.trim() || null,
     })
     if (props.view !== 'customer-inventory') return
     lockVisible.value = false
@@ -317,6 +320,10 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
           :error="!lockQuantityValid && !lockError ? tr('请输入 1 到 {quantity} 之间的整数', { quantity: lockLimit }) : ''">
           <el-input-number v-model="lockQuantity" :min="1" :max="Math.max(1, lockLimit)" :step="1"
             :disabled="locking || lockLimit === 0" />
+        </el-form-item>
+        <el-form-item :label="tr('客户需求（选填）')">
+          <el-input v-model="lockRequirement" type="textarea" maxlength="500" show-word-limit :disabled="locking"
+            :placeholder="tr('可填写颜色、配置、包装或交付要求，转 PI 时自动带入。')" />
         </el-form-item>
         <p class="lock-hint">{{ tr('系统设置锁定期限，到期自动释放库存。') }}</p>
         <el-alert v-if="lockError" class="lock-hint" :title="tr(lockError)" type="error" :closable="false" show-icon />
