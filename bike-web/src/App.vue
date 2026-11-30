@@ -1138,7 +1138,7 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
       const customers = await axios.get('/api/master/customers', authConfig())
       masterOptions.customers = customers.data.data.filter((customer: {status: string}) => customer.status === 'ENABLED')
       Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
-      hasBatchLockSelection.value = lock.lockRequestId != null
+      hasBatchLockSelection.value = Boolean(lock.skuCode) && lock.lockRequestId != null
       lockSourceOptions.value = []
       lockSourceChoice.value = undefined
       selectedLockSources.value = lock.skuCode && !hasBatchLockSelection.value
@@ -1152,7 +1152,7 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
           }
         } else void loadLockSourceOptions()
       }
-      return
+      return true
     }
     await loadModule(activeView.value)
   } catch (error) {
@@ -1467,7 +1467,8 @@ async function submitPrimaryAction() {
   <AppLayout v-else :groups="visibleNavGroups" :active="activeView" :title="activeNav?.label ?? tr('工作台')" :group="activeGroupLabel" :username="username" :role="userRoleLabel" :last-loaded="lastLoadedAt" :is-customer="isCustomerAccount || isAgentAccount" @navigate="navigate" @guide="operationGuideVisible = true" @settings="openAccountSettings" @logout="logout">
 
     <template #notifications>
-      <CustomerOrderNotifications v-if="canReceiveCustomerOrders" :key="username" @order="journeyOrderNo = $event" />
+      <CustomerOrderNotifications v-if="canReceiveCustomerOrders" :key="username" :can-process-locks="canConvertLock"
+        :open-lock="lockNo => changeInventoryLock([lockNo], 'convert')" @order="journeyOrderNo = $event" />
       <DispatchNotifications v-if="canReceiveDispatchNotifications" :key="username + '-dispatch'"
         @order="journeyOrderNo = $event" @pi="dispatchPiId = $event; navigate('pis')" />
     </template>

@@ -65,7 +65,8 @@ public class LockOrderService {
         if(lock.getExpireTime()==null||!lock.getExpireTime().isAfter(LocalDateTime.now()))throw new BusinessException("INVENTORY_LOCK_EXPIRED","锁定已到期");
         if(lock.getCustomerId()!=null&&!lock.getCustomerId().equals(request.customerId()))
             throw new BusinessException("LOCK_CUSTOMER_MISMATCH","SKU锁定必须转入原客户的订单");
-        if(lock.getLockRequestId()!=null)
+        // 车型锁的请求记录用于幂等，SKU 锁的请求记录才用于整批转单。
+        if(lock.getSkuId()!=null && lock.getLockRequestId()!=null)
             lockBatches.requireWholeBatch(java.util.List.of(lock),java.util.Map.of(id,request.quantity()));
         if(orders.countEnabledCustomer(request.customerId())!=1||(lock.getAgentId()!=null&&orders.countEnabledAgent(lock.getAgentId())!=1)||orders.countEnabledModel(lock.getProductModelId())!=1)
             throw new BusinessException("INVALID_PARAMETER","订单客户、所属客户或车型不存在或已停用");

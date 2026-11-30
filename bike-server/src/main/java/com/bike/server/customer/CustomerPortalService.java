@@ -14,12 +14,16 @@ public interface CustomerPortalService {
     Account createAccount(AccountRequest request);
     List<Order> listUnreadOrders();
     void acknowledgeOrder(long orderId);
+    List<InventoryLockNotice> listUnreadInventoryLocks();
+    void acknowledgeInventoryLock(long lockId);
 
     record Company(long id, String name) {}
     record Model(long id, String name, long availableQty) {}
     record Order(long id, String orderNo, long customerId, String customerName, long modelId,
                  String modelName, int orderQty, int shippedQty, String status,
                  LocalDate plannedShipDate, String remark, LocalDateTime createdAt) {}
+    record InventoryLockNotice(long id, String lockNo, String customerName, String modelName,
+                               int remainingQty, LocalDateTime expireTime, LocalDateTime createdAt) {}
     record OrderRequest(@NotBlank @Pattern(regexp="[a-zA-Z0-9-]{16,64}") String requestId,
                         @Positive long modelId, @Min(1) @Max(100000) int quantity,
                         @FutureOrPresent LocalDate plannedShipDate, @Size(max=500) String remark) {}

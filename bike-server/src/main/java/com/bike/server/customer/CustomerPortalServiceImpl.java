@@ -115,6 +115,29 @@ public class CustomerPortalServiceImpl implements CustomerPortalService {
         scope.requireCustomer(order.customerId());
         mapper.insertAcknowledgement(orderId, CurrentOperator.id());
     }
+
+    @Override
+    public List<InventoryLockNotice> listUnreadInventoryLocks() {
+        requireStaff();
+        CurrentOperator.requirePermission("AGENT_LOCK_WRITE");
+        return mapper.selectUnreadInventoryLocks(CurrentOperator.id(), CurrentOperator.customerScopeUserId());
+    }
+
+    @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public void acknowledgeInventoryLock(long lockId) {
+        requireStaff();
+        CurrentOperator.requirePermission("AGENT_LOCK_WRITE");
+        long userId = CurrentOperator.id();
+        // 同一账号的已读操作串行，客户授权变更时重新读取当前范围。
+        users.lockUser(userId);
+        scope.lockForBusiness();
+        if (mapper.selectActiveCustomerInventoryLock(lockId, CurrentOperator.customerScopeUserId()) == null) {
+            throw new BusinessException("INVENTORY_LOCK_NOT_FOUND", "库存锁定不存在或已失效");
+        }
+        mapper.insertInventoryLockAcknowledgement(lockId, userId);
+    }
+
     private static BusinessException failed() { return new BusinessException("CUSTOMER_OPERATION_FAILED", "客户业务保存失败，请重试"); }
 }
 
