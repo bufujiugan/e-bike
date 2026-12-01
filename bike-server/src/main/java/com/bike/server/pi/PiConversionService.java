@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PiConversionService {
     @org.springframework.beans.factory.annotation.Autowired private com.bike.server.common.CustomerScopeAccess customerScope;
+    @org.springframework.beans.factory.annotation.Autowired private PiOrderBindingService orderBinding;
     private final InventoryLockMapper locks;
     private final DomesticSkuOrderService skuOrders;
     private final PiService pis;
@@ -108,6 +109,10 @@ public class PiConversionService {
         for(var item:request.pi().items()) actual.merge(item.skuId(),(long)item.quantity(),Long::sum);
         if(!expected.equals(actual)) fail("ORDER_SKU_MISMATCH","PI各SKU数量必须等于本次来源锁定转换量");
         var business=request.pi().document()==null?null:request.pi().document().business();
+        // 幂等重试先返回原草稿；首次转换在消耗锁定和生成订单前核对实际出库仓。
+        if (business != null && business.warehouseId() != null) {
+            orderBinding.requireStockForWarehouse(business.warehouseId(), expected, 0L);
+        }
         String salesType=com.bike.server.order.SalesType.ofPi(request.pi().tradeType(),business==null?null:business.salesChannel(),business==null?null:business.domesticShipment());
         var orderSources = sources.stream().map(source -> new DomesticSkuOrderRequest.Source(source.lockId(), source.quantity())).toList();
         var orderRequest = new DomesticSkuOrderRequest("PI_" + UUID.randomUUID(), request.pi().customerId(),

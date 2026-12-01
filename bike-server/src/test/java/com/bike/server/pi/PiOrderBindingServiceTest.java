@@ -97,12 +97,14 @@ class PiOrderBindingServiceTest {
     @Test void wrongWarehouseCannotConfirmFiveUnitsAgainstThreeAvailable() {
         var pi = linked(); pi.setSeriesId(1L);
         pi.setDocumentJson("{\"business\":{\"warehouseId\":2}}");
-        when(warehouses.countWarehouseStock(2L, 10L)).thenReturn(3);
+        var alternative = new PiWarehouseSkuStock(3, "可发仓", "ENABLED", 10, "RED", 5, 0, 0);
+        var rows = when(warehouses.selectWarehouseSkuStock(List.of(10L), 1L));
+        rows.thenReturn(List.of(new PiWarehouseSkuStock(2, "所选仓", "ENABLED", 10, "RED", 3, 0, 0), alternative),
+                List.of(new PiWarehouseSkuStock(2, "所选仓", "ENABLED", 10, "RED", 6, 1, 1), alternative),
+                List.of(new PiWarehouseSkuStock(2, "所选仓", "ENABLED", 10, "RED", 6, 0, 1), alternative));
         assertCode(() -> service.requireConfirmableBinding(pi), "PI_WAREHOUSE_STOCK_SHORTAGE");
-        when(warehouses.countWarehouseStock(2L, 10L)).thenReturn(6);
-        when(warehouses.countWarehouseReserved(2L, 10L, 1L)).thenReturn(2);
-        assertCode(() -> service.requireConfirmableBinding(pi), "PI_WAREHOUSE_STOCK_SHORTAGE");
-        when(warehouses.countWarehouseReserved(2L, 10L, 1L)).thenReturn(1);
+        assertThatThrownBy(() -> service.requireConfirmableBinding(pi)).hasMessageContaining("可发仓", "RED", "可用 4 台",
+                "质量隔离 1 台", "其他 PI 占用 1 台");
         assertThatCode(() -> service.requireConfirmableBinding(pi)).doesNotThrowAnyException();
     }
 

@@ -116,12 +116,32 @@ public class PiOrderBindingServiceImpl implements PiOrderBindingService {
         Map<Long, Long> remaining = new TreeMap<>();
         for (var line : series.fulfillment(pi.getId()))
             if (line.remainingQty() > 0) remaining.merge(line.skuId(), (long) line.remainingQty(), Long::sum);
-        for (var entry : remaining.entrySet()) {
-            long available = (long) warehouses.countWarehouseStock(warehouseId, entry.getKey())
-                    - warehouses.countWarehouseReserved(warehouseId, entry.getKey(), Objects.requireNonNullElse(pi.getSeriesId(), 0L));
-            if (available < entry.getValue()) fail("PI_WAREHOUSE_STOCK_SHORTAGE",
-                    "所选出库仓库的SKU " + entry.getKey() + " 可用库存为 " + Math.max(0, available)
-                            + " 台，原订单待发 " + entry.getValue() + " 台；请选择库存充足的仓库或先完成入库");
+        requireStockForWarehouse(warehouseId, remaining, Objects.requireNonNullElse(pi.getSeriesId(), 0L));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireStockForWarehouse(long warehouseId, Map<Long, Long> remaining, long excludedSeriesId) {
+        if (remaining.isEmpty()) return;
+        var stock = warehouses.selectWarehouseSkuStock(List.copyOf(remaining.keySet()), excludedSeriesId);
+        var byWarehouse = stock.stream().collect(java.util.stream.Collectors.groupingBy(
+                PiWarehouseSkuStock::warehouseId, java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        var selected = byWarehouse.getOrDefault(warehouseId, List.of());
+        if (selected.size() != remaining.size()) {
+            fail("PI_WAREHOUSE_STOCK_SHORTAGE", "出库仓库或来源 SKU 资料不完整，请重新核对草稿");
+        }
+        for (var row : selected) {
+            long needed = remaining.get(row.skuId());
+            if (row.getAvailableQty() >= needed) continue;
+            var alternatives = byWarehouse.values().stream()
+                    .filter(rows -> rows.size() == remaining.size() && "ENABLED".equals(rows.getFirst().warehouseStatus())
+                            && rows.stream().allMatch(item -> item.getAvailableQty() >= remaining.get(item.skuId())))
+                    .map(rows -> rows.getFirst().warehouseName()).toList();
+            String advice = alternatives.isEmpty() ? "目前没有可满足整单的启用仓库"
+                    : "可满足整单的仓库：" + String.join("、", alternatives);
+            fail("PI_WAREHOUSE_STOCK_SHORTAGE", "%s 的 SKU %s 待发 %d 台，可用 %d 台（在库 %d 台，质量隔离 %d 台，其他 PI 占用 %d 台）。%s"
+                    .formatted(row.warehouseName(), row.skuCode(), needed, row.getAvailableQty(),
+                            row.physicalQty(), row.quarantinedQty(), row.reservedQty(), advice));
         }
     }
 

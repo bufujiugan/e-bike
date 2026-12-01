@@ -87,6 +87,35 @@ class PiOrderBindingMysqlTest {
         }
     }
 
+    @Test void timedOrderCanSwitchItsDraftToTheWarehouseWithBothVehicles() throws Exception {
+        try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
+            install(f);
+            long orderId = order(f, 1);
+            var json = new ObjectMapper().findAndRegisterModules();
+            var edited = json.valueToTree(request(orderId, 1));
+            var draftDocument = (com.fasterxml.jackson.databind.node.ObjectNode) edited.get("document");
+            draftDocument.put("bankName","Test Bank").put("bankAccount","Test Account").put("beneficiary","Test Seller");
+            draftDocument.set("business",
+                    json.valueToTree(new PiBusinessTerms(1L, false, "GUANGTA", "EXISTING_ORDER")));
+            var initial = json.treeToValue(edited, PiCreateRequest.class);
+            var pi = f.tx(() -> f.pis.create(initial));
+            PaymentPriorityMysqlTest.install(f, null);
+            f.addVehicle(103, 10);
+            f.exec("INSERT INTO @warehouse VALUES(2,'备货仓','ENABLED')");
+            f.exec("UPDATE @vehicle SET current_warehouse_id=2 WHERE id IN (100,103)");
+            var mapper = f.session.getMapper(PiBusinessMapper.class);
+            var stock = mapper.selectWarehouseSkuStock(List.of(10L, 11L), pi.getSeriesId());
+            assertThat(stock).filteredOn(row -> row.skuId() == 10)
+                    .extracting(PiWarehouseSkuStock::getAvailableQty).containsExactly(0L, 2L);
+            assertThatThrownBy(() -> f.tx(() -> f.pis.confirm(pi.getId()))).hasMessageContaining("RED", "备货仓");
+            ((com.fasterxml.jackson.databind.node.ObjectNode)edited.at("/document/business")).put("warehouseId", 2);
+            var amended = json.treeToValue(edited, PiCreateRequest.class);
+            f.tx(() -> f.pis.update(pi.getId(), amended));
+            assertThat(f.tx(() -> f.pis.confirm(pi.getId())).getStatus()).isEqualTo("CONFIRMED");
+            assertThat(count(f, "orderCount")).isOne();
+        }
+    }
+
     @Test void oldUnlinkedDraftCanBindOnceAndCannotTakeAnotherPiOrder() throws Exception {
         try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
             install(f); long orderId = order(f, 1);

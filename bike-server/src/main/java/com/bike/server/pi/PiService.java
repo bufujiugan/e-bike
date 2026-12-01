@@ -13,6 +13,7 @@ public interface PiService {
     PageResponse<PiView> listBySalesScenario(String keyword, String status, Long warehouseId,
             String tradeType, String salesChannel, long page, long pageSize);
     List<java.util.Map<String, Object>> listWarehouseOptions();
+    List<PiWarehouseSkuStock> listWarehouseSkuStock(List<Long> skuIds, Long piId);
     PiView get(long id);
     java.util.Map<String, Object> getDispatchBatch(long piId, long batchId);
     PiView create(PiCreateRequest request);

@@ -1,4 +1,10 @@
 {
+  "各仓库存加载失败": "Could not load warehouse stock",
+  "正在核对各仓库存…": "Checking warehouse stock…",
+  "{value0} 可用 {value1} 台": "{value0}: {value1} available",
+  "{value0} · 待发 {value1} 台，可用 {value2} 台（在库 {value3}，质量隔离 {value4}，其他 PI 占用 {value5}）": "{value0} · {value1} to ship, {value2} available ({value3} in stock, {value4} quarantined, {value5} reserved by other PIs)",
+  "可满足整单的仓库": "Warehouses with stock for the entire order",
+  "目前没有可满足整单的启用仓库": "No enabled warehouse can fulfill the entire order",
   "选择该车型的 SKU": "Select a SKU for this model",
   "从车型锁定生成 PI": "Create PI from model hold",
   "规格加载失败": "Could not load specifications",

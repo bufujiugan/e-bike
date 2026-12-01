@@ -424,6 +424,8 @@ class SkuCommitmentMysqlTest {
                     ReflectionTestUtils.setField(pis,"quantityRevisions",quantity);
                     ReflectionTestUtils.setField(pis,"fulfillmentOrders",orders);ReflectionTestUtils.setField(pis,"orderInventoryGuard",inventoryGuard);
                     piConversion=com.bike.server.common.CustomerScopeTestSupport.isolated(new com.bike.server.pi.PiConversionService(lockMapper,skuOrderService,pis,piSeries,guard,json,validation.getValidator()));
+                    ReflectionTestUtils.setField(piConversion,"orderBinding",new com.bike.server.pi.PiOrderBindingServiceImpl(mapper,
+                            piSeries,orders,reservations,session.getMapper(com.bike.server.pi.PiBusinessMapper.class),json));
                     var gate=new com.bike.server.pi.PiShipmentGuard(session.getMapper(com.bike.server.pi.PiShipmentMapper.class));
                     ReflectionTestUtils.setField(gate,"series",piSeries);ReflectionTestUtils.setField(stock,"piShipmentGuard",gate);
                     dispatchMapper=session.getMapper(com.bike.server.pi.PiDispatchMapper.class);

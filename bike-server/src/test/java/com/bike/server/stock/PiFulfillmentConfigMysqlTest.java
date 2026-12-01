@@ -62,6 +62,8 @@ class PiFulfillmentConfigMysqlTest {
             assertThat(f.tx(()->business.reserveAfterPayment(first,BigDecimal.ZERO))).isTrue();
             assertThat(f.piSeries.fulfillment(first.getId())).hasSize(1).allSatisfy(line->assertThat(line.reservationStatus()).isEqualTo("CREDIT_HELD"));
             assertThat(businessMapper.countWarehouseReserved(1,10,0)).isEqualTo(1);
+            assertThat(businessMapper.selectWarehouseSkuStock(List.of(10L), 0).getFirst().getAvailableQty()).isZero();
+            assertThat(businessMapper.selectWarehouseSkuStock(List.of(10L), first.getSeriesId()).getFirst().getAvailableQty()).isOne();
             assertThat(f.inventory.selectFulfillmentSnapshot(10,0).availableForOrder()).isZero();
             assertThat(f.tx(()->business.reserveAfterPayment(second,BigDecimal.ZERO))).isFalse();
             assertThat(f.piSeries.fulfillment(second.getId())).isEmpty();

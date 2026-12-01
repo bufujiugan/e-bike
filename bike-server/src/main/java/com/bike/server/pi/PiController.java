@@ -68,6 +68,12 @@ public class PiController {
                 salesChannel, filters, PiListFilters.currentMonth(), page, pageSize));
     }
 
+    @GetMapping("/warehouse-sku-stock")
+    public ApiResponse<java.util.List<PiWarehouseSkuStock>> warehouseSkuStock(
+            @RequestParam java.util.List<Long> skuIds, @RequestParam(required=false) Long piId) {
+        return ApiResponse.success("查询成功", service.listWarehouseSkuStock(skuIds, piId));
+    }
+
     @GetMapping("/warehouse-options")
     public ApiResponse<java.util.List<java.util.Map<String, Object>>> warehouseOptions() {
         return ApiResponse.success("查询成功", service.listWarehouseOptions());

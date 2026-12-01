@@ -12,6 +12,8 @@ public interface PiBusinessMapper {
     String selectDocument(@Param("piId") long piId);
     Long selectVehicleWarehouse(@Param("vehicleId") long vehicleId);
     Long selectVehicleSku(@Param("vehicleId") long vehicleId);
+    List<PiWarehouseSkuStock> selectWarehouseSkuStock(@Param("skuIds") List<Long> skuIds,
+            @Param("excludedSeriesId") long excludedSeriesId);
     int countWarehouseStock(@Param("warehouseId") long warehouseId,@Param("skuId") long skuId);
     int countWarehouseReserved(@Param("warehouseId") long warehouseId,@Param("skuId") long skuId,@Param("excludedSeriesId") long excludedSeriesId);
     int insertPaidSource(@Param("piId") long piId,@Param("skuId") long skuId,@Param("quantity") int quantity,@Param("lockNo") String lockNo,@Param("operatorId") Long operatorId);

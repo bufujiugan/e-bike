@@ -82,6 +82,10 @@ export type PiMasterOption = { id: number; code: string; name: string }
 export type PiSkuOption = { id: number; modelId?: number; productModelId?: number; skuCode: string; productName: string; specification?: string; enabled?: boolean }
 export type PiOrderOption = { customerRequirement?: string | null; id: number; orderNo: string; customerId: number; agentId?: number | null; agentName?: string; status: string; salesType?: 'DOMESTIC' | 'EXPORT' | 'EUROPE' | null; plannedShipDate?: string | null; modelId?: number; skuId?: number | null; skuCode?: string; productName?: string; specification?: string; enabled?: boolean; skuQuantity?: number }
 export type PiOptions = { customers: PiMasterOption[]; agents: PiMasterOption[]; skus: PiSkuOption[]; orders: PiOrderOption[]; warehouses?: PiMasterOption[] }
+export type PiWarehouseSkuStock = {
+  warehouseId: number; warehouseName: string; warehouseStatus: string; skuId: number; skuCode: string
+  physicalQty: number; quarantinedQty: number; reservedQty: number; availableQty: number
+}
 export type PiCreate = {
   revisionSources?: { lockId: number; quantity: number }[]
   customerId: number; agentId?: number | null; sourceOrderId?: number | null; tradeType: string; currencyCode: string
@@ -109,6 +113,11 @@ export const piApi = {
   async dashboard() { return (await api.get<{ data: Record<string, number | null> }>('/api/pis/dashboard')).data.data },
   async queue(queue: string, params: { keyword?: string; page: number; pageSize: number }) { return (await api.get<{ data: { total: number; records: PiQueueRow[] } }>(`/api/pis/dashboard/${queue}`, { params })).data.data },
   async exportList(params: PiListQuery) { return (await api.get<Blob>('/api/pis/export.xlsx', { params, responseType: 'blob' })).data },
+  async warehouseSkuStock(skuIds: number[], piId: number | null) {
+    return (await api.get<{ data: PiWarehouseSkuStock[] }>('/api/pis/warehouse-sku-stock', {
+      params: { skuIds: skuIds.join(','), piId: piId ?? undefined },
+    })).data.data
+  },
   async warehouseOptions() { return (await api.get<{ data: (PiMasterOption & { status: string })[] }>('/api/pis/warehouse-options')).data.data },
   async revisions(id: number) { return (await api.get<{ data: PiView[] }>(`/api/pis/${id}/revisions`)).data.data },
   async createRevision(id: number, body: { requestId: string; expectedRevision: number; reason: string }) { return (await api.post<{ data: PiView }>(`/api/pis/${id}/revisions`, body)).data.data },

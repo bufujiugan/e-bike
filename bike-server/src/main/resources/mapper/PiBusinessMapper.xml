@@ -6,6 +6,39 @@
   <select id="selectDocument" resultType="string">SELECT document_snapshot FROM bike_pi WHERE id=#{piId}</select>
   <select id="selectVehicleWarehouse" resultType="long">SELECT current_warehouse_id FROM bike_vehicle WHERE id=#{vehicleId}</select>
   <select id="selectVehicleSku" resultType="long">SELECT sku_id FROM bike_production_vehicle WHERE vehicle_id=#{vehicleId}</select>
+  <sql id="piWarehouseId">CAST(JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.business.warehouseId')) AS UNSIGNED)</sql>
+  <sql id="warehouseReservationRows">
+    FROM bike_order_reservation_item i JOIN bike_order_reservation r ON r.order_id=i.order_id
+    JOIN bike_sales_order o ON o.id=r.order_id JOIN bike_pi_order_link link ON link.order_id=o.id
+    JOIN bike_pi_series series ON series.id=link.series_id JOIN bike_pi p ON p.id=series.current_pi_id
+    WHERE r.hold_mode IN ('PAID','CREDIT') AND o.status IN ('CONFIRMED','PARTIAL_SHIPPED')
+      AND series.id!=#{excludedSeriesId}
+  </sql>
+  <sql id="requestedSkuIds">
+    <foreach collection="skuIds" item="skuId" open="(" separator="," close=")">#{skuId}</foreach>
+  </sql>
+  <select id="selectWarehouseSkuStock" resultType="com.bike.server.pi.PiWarehouseSkuStock">
+    WITH physical AS (
+      SELECT v.current_warehouse_id warehouse_id, pv.sku_id, COUNT(*) physical_qty,
+        SUM(<include refid="com.bike.server.stock.InventoryPolicyMapper.quarantined"/>) quarantined_qty
+      FROM bike_vehicle v JOIN bike_production_vehicle pv ON pv.vehicle_id=v.id
+      WHERE v.status=2 AND pv.sku_id IN <include refid="requestedSkuIds"/>
+      GROUP BY v.current_warehouse_id, pv.sku_id
+    ), reserved AS (
+      SELECT <include refid="piWarehouseId"/> warehouse_id, i.sku_id,
+        SUM(GREATEST(i.ordered_qty-i.shipped_qty-i.closed_qty,0)) reserved_qty
+      <include refid="warehouseReservationRows"/> AND i.sku_id IN <include refid="requestedSkuIds"/>
+      GROUP BY warehouse_id, i.sku_id
+    )
+    SELECT w.id warehouse_id, w.warehouse_name, w.status warehouse_status, sku.id sku_id, sku.sku_code,
+      COALESCE(ph.physical_qty,0) physical_qty, COALESCE(ph.quarantined_qty,0) quarantined_qty,
+      COALESCE(r.reserved_qty,0) reserved_qty
+    FROM bike_warehouse w CROSS JOIN bike_production_sku sku
+    LEFT JOIN physical ph ON ph.warehouse_id=w.id AND ph.sku_id=sku.id
+    LEFT JOIN reserved r ON r.warehouse_id=w.id AND r.sku_id=sku.id
+    WHERE sku.id IN <include refid="requestedSkuIds"/>
+    ORDER BY w.id, sku.id
+  </select>
   <select id="countWarehouseStock" resultType="int">
     SELECT COUNT(*) FROM bike_vehicle v JOIN bike_production_vehicle pv ON pv.vehicle_id=v.id
     WHERE v.status=2 AND v.current_warehouse_id=#{warehouseId} AND pv.sku_id=#{skuId}
@@ -13,12 +46,8 @@
   </select>
   <select id="countWarehouseReserved" resultType="int">
     SELECT COALESCE(SUM(GREATEST(i.ordered_qty-i.shipped_qty-i.closed_qty,0)),0)
-    FROM bike_order_reservation_item i JOIN bike_order_reservation r ON r.order_id=i.order_id
-    JOIN bike_sales_order o ON o.id=r.order_id JOIN bike_pi_order_link link ON link.order_id=o.id
-    JOIN bike_pi_series series ON series.id=link.series_id JOIN bike_pi p ON p.id=series.current_pi_id
-    WHERE i.sku_id=#{skuId} AND r.hold_mode IN ('PAID','CREDIT') AND o.status IN ('CONFIRMED','PARTIAL_SHIPPED')
-      AND series.id!=#{excludedSeriesId}
-      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.business.warehouseId')) AS UNSIGNED)=#{warehouseId}
+    <include refid="warehouseReservationRows"/>
+      AND i.sku_id=#{skuId} AND <include refid="piWarehouseId"/>=#{warehouseId}
   </select>
   <insert id="insertPaidSource">
     INSERT INTO bike_inventory_lock(lock_no,agent_id,customer_id,sku_id,product_model_id,scope_type,lock_qty,converted_qty,expire_time,created_by,status,remark)

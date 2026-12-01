@@ -76,6 +76,21 @@ public class PiServiceImpl implements PiService {
         return listByWarehouse(keyword, status, null, page, pageSize);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private PiBusinessMapper warehouseStock;
+
+    @Override
+    public List<PiWarehouseSkuStock> listWarehouseSkuStock(List<Long> skuIds, Long piId) {
+        requireInternal("PI_WRITE");
+        if (skuIds == null || skuIds.isEmpty() || skuIds.size() > 100
+                || skuIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            fail("INVALID_PARAMETER", "请选择 1 至 100 个有效 SKU");
+        }
+        // 编辑历史草稿时只排除本单系列，不能让前端指定任意系列跳过占用。
+        Long seriesId = piId == null ? null : require(piId).getSeriesId();
+        return warehouseStock.selectWarehouseSkuStock(skuIds.stream().distinct().toList(),
+                Objects.requireNonNullElse(seriesId, 0L));
+    }
+
     @Override
     public List<Map<String, Object>> listWarehouseOptions() {
         requireInternal("PI_READ");

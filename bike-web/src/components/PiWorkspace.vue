@@ -8,7 +8,7 @@ import { createPiLocalDraftStore, type DraftItem, type PiDraftForm, type PiLocal
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import { hasPermission, hasRole, type PermissionContext } from '../permissions'
-import { piApi, reservationLabel, type Money, type PiCreate, type PiDocument, type PiOptions, type PiPayment, type PiView, type PiLockOption, type PiLockSummary, type PiLogistics, type PiWorkflow, type PiWorkflowComplete, type PiListQuery } from '../pi-api'
+import { piApi, reservationLabel, type Money, type PiCreate, type PiWarehouseSkuStock, type PiDocument, type PiOptions, type PiPayment, type PiView, type PiLockOption, type PiLockSummary, type PiLogistics, type PiWorkflow, type PiWorkflowComplete, type PiListQuery } from '../pi-api'
 import PiReceiptAttachments from './PiReceiptAttachments.vue'
 import PiTemplates from './PiTemplates.vue'
 import PiFulfillmentProfiles from './PiFulfillmentProfiles.vue'
@@ -158,6 +158,7 @@ const profileRepairSource = computed(() => fulfillmentProfiles.value.find(profil
   || fulfillmentProfiles.value.find(profile => profile.enabled && profile.tradeType === draft.tradeType))
 function changeWarehouse(warehouseId?: number) {
   if (!draft.document.business) return
+  if (draftValidation.value?.field === 'warehouse') draftValidation.value = null
   const profile = draftProfile.value
   if (!warehouseId || profile && !profileSupportsWarehouse(profile, warehouseId)) {
     if (profile) profileRepairSeedId.value = profile.id
@@ -258,6 +259,59 @@ function emptyDocument(): PiDocument {
 }
 function newItem(): DraftItem { return { key: createUuid(), skuId: undefined, quantity: 1, unitPrice: '', discountAmount: '0.00', taxAmount: '0.00', unit: '台' } }
 const draft = reactive<PiDraftForm>({ customerId: undefined, agentId: undefined, sourceOrderId: undefined, tradeType: 'DOMESTIC', currencyCode: 'CNY', plannedShipDate: '', discountAmount: '0.00', taxAmount: '0.00', freightAmount: '0.00', otherFeeAmount: '0.00', depositRequiredAmount: '', shipmentRequiredAmount: '', remark: '', document: emptyDocument(), items: [newItem()] })
+const requiredBySku = computed(() => {
+  const quantities = new Map<number, number>()
+  for (const item of draft.items) {
+    if (item.skuId && item.quantity > 0) quantities.set(item.skuId, (quantities.get(item.skuId) ?? 0) + item.quantity)
+  }
+  // 修订行数量含已发车辆，仓库只需覆盖剩余待发数。
+  if (editingRevision.value) for (const line of detail.value?.fulfillment ?? []) {
+    if (line.skuId && quantities.has(line.skuId)) quantities.set(line.skuId, Math.max(0, quantities.get(line.skuId)! - line.shippedQty))
+  }
+  return quantities
+})
+const stockSkuIds = computed(() => [...requiredBySku.value.keys()].sort((a, b) => a - b).join(','))
+const warehouseStock = ref<PiWarehouseSkuStock[]>([]), stockBusy = ref(false), stockError = ref('')
+let stockRequest = 0
+async function loadWarehouseStock() {
+  const request = ++stockRequest
+  warehouseStock.value = []; stockError.value = ''; stockBusy.value = false
+  if (!createVisible.value || !canWrite.value || !stockSkuIds.value) return
+  stockBusy.value = true
+  try {
+    const rows = await piApi.warehouseSkuStock(stockSkuIds.value.split(',').map(Number), editingId.value)
+    if (request === stockRequest) warehouseStock.value = rows
+  } catch (error) {
+    if (request === stockRequest) stockError.value = message(error, '各仓库存加载失败')
+  } finally {
+    if (request === stockRequest) stockBusy.value = false
+  }
+}
+watch([createVisible, stockSkuIds, editingId, canWrite], loadWarehouseStock)
+const stockByWarehouse = computed(() => {
+  const groups = new Map<number, PiWarehouseSkuStock[]>()
+  for (const row of warehouseStock.value) {
+    const rows = groups.get(row.warehouseId)
+    if (rows) rows.push(row)
+    else groups.set(row.warehouseId, [row])
+  }
+  return groups
+})
+function coversDraft(rows: PiWarehouseSkuStock[]) {
+  return rows.length === requiredBySku.value.size && rows.every(row => row.availableQty >= (requiredBySku.value.get(row.skuId) ?? 0))
+}
+const capableWarehouses = computed(() => [...stockByWarehouse.value.values()].filter(rows => rows[0].warehouseStatus === 'ENABLED' && coversDraft(rows)))
+const selectedStock = computed(() => stockByWarehouse.value.get(selectedWarehouseId.value ?? 0) ?? [])
+function warehouseStockLabel(id: number, name: string) {
+  const rows = stockByWarehouse.value.get(id)
+  if (!rows) return name
+  return name + ' · ' + rows.map(row => tr('{value0} 可用 {value1} 台', { value0: row.skuCode, value1: row.availableQty })).join(' / ')
+}
+function selectStockWarehouse(id: number) {
+  if (!draft.document.business) return
+  draft.document.business.warehouseId = id
+  changeWarehouse(id)
+}
 const fixedLayoutName = computed(() => salesChannelLayoutName(draft.document.business?.salesChannel || (!editingRevision.value ? scenario.value?.salesChannel || (props.europe ? 'CZECH_PI' : undefined) : undefined)))
 const draftSteps = [
   { title: '客户与商品', description: '选客户，添加商品' },
@@ -968,7 +1022,13 @@ async function saveCreate() {
     activeLocalDraft = null; refreshLocalDrafts()
     await load(); await openDetail(created); ElMessage.success(tr('PI 草稿已保存'))
   }
-  catch (error) { createError.value = message(error, 'PI 创建失败，输入内容已保留') }
+  catch (error) {
+    const reason = message(error, 'PI 创建失败，输入内容已保留')
+    if (api.isAxiosError(error) && error.response?.data?.code === 'PI_WAREHOUSE_STOCK_SHORTAGE') {
+      await loadWarehouseStock()
+      await showDraftIssue({ step: 0, field: 'warehouse', message: reason })
+    } else createError.value = reason
+  }
   finally { actionBusy.value = false }
 }
 async function cancelPi() {
@@ -1385,8 +1445,21 @@ onBeforeUnmount(() => {
                 <div class="pi-draft-grid">
                   <el-form-item :label='tr("订单客户")' required data-draft-field="customer" :error="fieldError('customer')"><el-select v-model="draft.customerId" :aria-label='tr("订单客户")' :loading="customerBusy || optionsBusy" @change="chooseCustomer" :disabled="hasModelLockSource || editingRevision || fixedItems && !fromLocks" filterable :placeholder='tr("搜索或选择客户")'><el-option v-for="customer in options.customers" :key="customer.id" :value="customer.id" :label="customer.code + ' · ' + customer.name" /></el-select></el-form-item>
                   <div v-if="draft.document.business" class="pi-draft-grid" data-draft-field="warehouse">
-                  <el-form-item :label='tr("出库仓库（不同仓库分别开 PI）")' required :error="fieldError('warehouse')"><el-select v-model="draft.document.business.warehouseId" :disabled="europe || editingRevision && Boolean(detail?.document?.business)" filterable :loading="optionsBusy" :no-data-text="optionsError ? tr('仓库加载失败，请点击下方「重试加载」') : tr('暂无启用的仓库，请先在基础资料中启用仓库')" :placeholder='tr("先选择实际出库仓库")' @change="changeWarehouse"><el-option v-for="warehouse in options.warehouses || []" :key="warehouse.id" :value="warehouse.id" :label="warehouse.name" /></el-select></el-form-item>
+                  <el-form-item :label='tr("出库仓库（不同仓库分别开 PI）")' required :error="fieldError('warehouse')"><el-select v-model="draft.document.business.warehouseId" :disabled="europe || editingRevision && Boolean(detail?.document?.business)" filterable :loading="optionsBusy" :no-data-text="optionsError ? tr('仓库加载失败，请点击下方「重试加载」') : tr('暂无启用的仓库，请先在基础资料中启用仓库')" :placeholder='tr("先选择实际出库仓库")' @visible-change="$event && loadWarehouseStock()" @change="changeWarehouse"><el-option v-for="warehouse in options.warehouses || []" :key="warehouse.id" :value="warehouse.id" :label="warehouseStockLabel(warehouse.id, warehouse.name)" /></el-select></el-form-item>
                   <el-form-item :label='tr("履约配置")' :required="requiresProfile" data-draft-field="fulfillmentProfile" :error="fieldError('fulfillmentProfile')"><el-select :model-value="draft.document.business.fulfillmentProfileId" :clearable="!requiresProfile" filterable :loading="profilesLoading" :disabled="!selectedWarehouseId || editingRevision || optionsBusy || profilesLoading" :placeholder="!selectedWarehouseId ? tr('请先选择出库仓库') : requiresProfile ? tr('选择适用于当前仓库和贸易类型的配置') : tr('历史单据可沿用原规则')" @change="chooseProfile"><el-option v-for="p in selectableProfiles" :key="p.id" :value="p.id" :label="`${p.name} · ${p.version}`" /></el-select></el-form-item>
+                  <div v-if="stockSkuIds" class="pi-span-two" aria-live="polite">
+                    <p v-if="stockBusy" class="pi-field-help">{{ tr('正在核对各仓库存…') }}</p>
+                    <el-alert v-else-if="stockError" :title="stockError" type="warning" :closable="false"><el-button text @click="loadWarehouseStock">{{ tr('重试') }}</el-button></el-alert>
+                    <template v-else>
+                      <p v-for="row in selectedStock" :key="row.skuId" class="pi-field-help">{{ tr('{value0} · 待发 {value1} 台，可用 {value2} 台（在库 {value3}，质量隔离 {value4}，其他 PI 占用 {value5}）', { value0: row.skuCode, value1: requiredBySku.get(row.skuId) ?? 0, value2: row.availableQty, value3: row.physicalQty, value4: row.quarantinedQty, value5: row.reservedQty }) }}</p>
+                      <el-alert v-if="warehouseStock.length && !coversDraft(selectedStock)" :type="selectedWarehouseId ? 'warning' : 'info'" :closable="false" :title="capableWarehouses.length ? tr('可满足整单的仓库') : tr('目前没有可满足整单的启用仓库')">
+                        <template v-for="rows in capableWarehouses" :key="rows[0].warehouseId">
+                          <span v-if="europe || editingRevision">{{ rows[0].warehouseName }} </span>
+                          <el-button v-else text type="primary" @click="selectStockWarehouse(rows[0].warehouseId)">{{ rows[0].warehouseName }}</el-button>
+                        </template>
+                      </el-alert>
+                    </template>
+                  </div>
                   <el-alert v-if="profilesError" :title="tr(profilesError)" type="error" :closable="false"><el-button text @click="loadProfiles">{{ tr("重试") }}</el-button></el-alert>
                   <el-alert v-else-if="showProfileGap" class="pi-span-two" :title="tr('{value0}尚未配置{value1}收款与发货规则', { value0: selectedWarehouse?.name || '当前仓库', value1: draft.tradeType === 'EXPORT' ? '外销' : '内销' })" type="warning" :closable="false">
                     <p>{{ tr("需由管理员先完成一次配置，后续同类 PI 可重复选用。") }}</p>
