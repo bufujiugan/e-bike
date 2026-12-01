@@ -29,9 +29,29 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidationException(MethodArgumentNotValidException exception) {
         FieldError error = exception.getBindingResult().getFieldError();
-        String message = error == null ? "请求参数校验失败" : error.getDefaultMessage();
+        String message = error == null ? "请求参数校验失败" : readable(error);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.failure("INVALID_PARAMETER", message));
+    }
+
+    /** 注解上写了中文提示就直接用；否则把 Bean Validation 的英文默认提示换成“字段 + 中文原因”。 */
+    static String readable(FieldError error) {
+        String message = error.getDefaultMessage();
+        if (message != null && message.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) return message;
+        String code = error.getCode() == null ? "" : error.getCode();
+        String reason = switch (code) {
+            case "NotNull", "NotBlank", "NotEmpty" -> "不能为空";
+            case "Pattern" -> "格式或取值不正确";
+            case "Size", "Length" -> "长度或数量超出范围";
+            case "Min", "DecimalMin", "Positive", "PositiveOrZero" -> "数值过小";
+            case "Max", "DecimalMax" -> "数值过大";
+            case "Digits" -> "金额或数字位数不正确";
+            case "Email" -> "邮箱格式不正确";
+            case "Future", "FutureOrPresent" -> "日期不能早于今天";
+            case "Past", "PastOrPresent" -> "日期不能晚于今天";
+            default -> "填写不正确";
+        };
+        return "「" + error.getField() + "」" + reason;
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -58,6 +78,15 @@ public class GlobalExceptionHandler {
         LOGGER.warn("数据库约束冲突，转换为业务冲突响应", exception);
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ApiResponse.failure("DATA_CONFLICT", "数据已被其他操作占用或存在重复记录，请刷新后重试"));
+    }
+
+    @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.HttpRequestMethodNotSupportedException.class})
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(Exception exception) {
+        // 地址或请求方式错误属于客户端问题，不应记为系统异常或提示“系统暂时无法处理请求”。
+        boolean wrongMethod = exception instanceof org.springframework.web.HttpRequestMethodNotSupportedException;
+        return ResponseEntity.status(wrongMethod ? HttpStatus.METHOD_NOT_ALLOWED : HttpStatus.NOT_FOUND)
+                .body(ApiResponse.failure("NOT_FOUND", wrongMethod ? "不支持该请求方式" : "请求的接口不存在"));
     }
 
     @ExceptionHandler(Exception.class)

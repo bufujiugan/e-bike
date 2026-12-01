@@ -309,7 +309,7 @@ class PiMysqlTest {
                         "agent(id BIGINT PRIMARY KEY,agent_code VARCHAR(64),agent_name VARCHAR(150),status VARCHAR(32))",
                         "product_model(id BIGINT PRIMARY KEY,model_name VARCHAR(100),enabled TINYINT)",
                         "production_sku(id BIGINT PRIMARY KEY,model_id BIGINT,sku_code VARCHAR(64),product_name VARCHAR(100),specification VARCHAR(100),enabled TINYINT)",
-                        "sales_order(id BIGINT PRIMARY KEY,order_no VARCHAR(64),customer_id BIGINT,agent_id BIGINT,status VARCHAR(32),sales_type VARCHAR(16),planned_ship_date DATE,remark VARCHAR(500),created_at DATETIME(3),updated_at DATETIME(3))",
+                        "sales_order(id BIGINT PRIMARY KEY,order_no VARCHAR(64),customer_id BIGINT,agent_id BIGINT,status VARCHAR(32),sales_type VARCHAR(16),planned_ship_date DATE,remark VARCHAR(500),transport_arrangement VARCHAR(24),transport_remark VARCHAR(500),cancel_reason VARCHAR(500),cancelled_at DATETIME(3),cancelled_by BIGINT,expiry_audited_at DATETIME(3),created_at DATETIME(3),updated_at DATETIME(3))",
                         "sales_order_item(id BIGINT PRIMARY KEY,order_id BIGINT,product_model_id BIGINT,ordered_qty INT,shipped_qty INT)",
                         "production_mutex(id INT PRIMARY KEY)",
                         "factory_sales_order_link(factory_order_id BIGINT,order_id BIGINT)",
@@ -343,6 +343,9 @@ class PiMysqlTest {
                             .replace("fk_reservation_payment_pi", prefix + "payment_pi").replace("ck_reservation_hold_mode", prefix + "hold_mode");
                     execute(ddl.substring(0, ddl.indexOf(';')));
                 }
+                // 订单查询已按 SKU 占用明细计算（V28），夹具须与当前结构一致。
+                prepareFulfillmentSchema();
+                create("CREATE TABLE " + prefix + "order_reservation_item(order_id BIGINT NOT NULL,sku_id BIGINT NOT NULL,ordered_qty INT NOT NULL,shipped_qty INT NOT NULL DEFAULT 0,closed_qty INT NOT NULL DEFAULT 0,PRIMARY KEY(order_id,sku_id)) ENGINE=InnoDB");
                 execute("INSERT INTO " + prefix + "production_mutex VALUES(1)");
                 execute("INSERT INTO " + prefix + "customer VALUES(1,'CUSTOMER','旧客户','ENABLED')");
                 execute("INSERT INTO " + prefix + "agent VALUES(9,'AGENT','代理商','ENABLED')");
@@ -355,10 +358,13 @@ class PiMysqlTest {
             } catch (Exception error) { close(); throw error; }
         }
 
+        private boolean fulfillmentSchemaReady;
         void prepareFulfillmentSchema() {
             // 历史夹具使用车型占用，履约快照需要明确其范围，保持与当前数据库结构一致。
+            if (fulfillmentSchemaReady) return;
             session.update("piReservationSchemaFixture.addLockScope");
             session.update("piReservationSchemaFixture.addReservationScope");
+            fulfillmentSchemaReady = true;
         }
 
         PiServiceImpl service(PiMapper selectedMapper) {

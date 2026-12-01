@@ -37,7 +37,7 @@ class EuropeSalesMysqlTest {
         var source=new UnpooledDataSource("com.mysql.cj.jdbc.Driver",base+"bike_europe_migration_test_20261116"+options,"root","");
         var flyway=Flyway.configure().dataSource(source).locations("classpath:db/migration")
                 .javaMigrations(new V16__production_workflow(),new V57__unified_fulfillment(),new V58__europe_sales())
-                .table("bike_schema_history").load();
+                .table("bike_schema_history").target("58").load();
         flyway.migrate();flyway.validate();
         assertThat(flyway.info().current().getVersion().toString()).isEqualTo("58");
         var auth=new UsernamePasswordAuthenticationToken("europe-test",null,List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN")));

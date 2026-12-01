@@ -61,6 +61,13 @@ class PiPublishingMysqlTest {
             try(var input=Resources.getResourceAsStream("db/migration-prod/V46__pi_controlled_seller_profile.sql")) {
                 sql(new String(input.readAllBytes(),StandardCharsets.UTF_8).replace("bike_",prefix));
             }
+            // V59 Java 迁移补充的银行字段，PiTemplateMapper 已读写这些列。
+            try(var input=Resources.getResourceAsStream("mapper/SalesDocumentSchemaMapper.xml")) {
+                var match=java.util.regex.Pattern.compile("<update id=\"addTemplateBankDetails\">(.*?)</update>",java.util.regex.Pattern.DOTALL)
+                        .matcher(new String(input.readAllBytes(),StandardCharsets.UTF_8));
+                if(!match.find())throw new IllegalStateException("Missing addTemplateBankDetails DDL");
+                sql(match.group(1).trim().replace("bike_",prefix));
+            }
             when(logs.insert(any(),any(),any(),any(),any(),any(),any(),any(),any())).thenReturn(1);
         }
         void sql(String sql)throws Exception{try(var c=source.getConnection();var s=c.createStatement()){s.execute(sql);}}

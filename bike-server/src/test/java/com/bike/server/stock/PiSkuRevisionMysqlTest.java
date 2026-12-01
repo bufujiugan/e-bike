@@ -61,7 +61,7 @@ class PiSkuRevisionMysqlTest {
             var original=PiPaymentCorrectionMysqlTest.paid(f);var draft=revision(f,original,"invalid-source");
             assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,replacement(),List.of())))).hasMessageContaining("足额");
             var foreign=blueLock(f,"foreign",2);
-            assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,replacement(),source(foreign))))).hasMessageContaining("同一客户");
+            assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,replacement(),source(foreign))))).hasMessageContaining("同一订单客户");
             f.exec("UPDATE @inventory_lock SET customer_id=1 WHERE id="+foreign.getId());
             assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,replacement(),List.of(new PiConversionRequest.Source(foreign.getId(),2)))))).hasMessageContaining("剩余数量");
             f.tx(()->f.pis.update(draft.getId(),edit(draft,replacement(),source(foreign))));

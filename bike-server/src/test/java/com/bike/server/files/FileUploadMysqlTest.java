@@ -66,6 +66,7 @@ class FileUploadMysqlTest {
             }
             for(String table:List.of("production_attachment","pi_payment_attachment","pi_logistics_attachment","after_sales_attachment"))create(table,"object_key VARCHAR(512)");
             create("pi_payment","voucher_object_key VARCHAR(512)");
+            create("part","photo_object_key VARCHAR(512)");
             create("operation_log","id BIGINT AUTO_INCREMENT PRIMARY KEY,business_type VARCHAR(64),business_id VARCHAR(64),action VARCHAR(64),operator_id BIGINT,operator_name VARCHAR(100),before_data TEXT,after_data TEXT,client_ip VARCHAR(64),remark TEXT");
             // Use a separate DataSource identity, so JdbcTemplate cannot join the surrounding business transaction.
             var intentSource=new UnpooledDataSource("com.mysql.cj.jdbc.Driver",System.getenv("BIKE_MYSQL_TEST_URL"),System.getenv("BIKE_MYSQL_TEST_USER"),System.getenv("BIKE_MYSQL_TEST_PASSWORD"));

@@ -28,7 +28,7 @@ class PiConfirmationMysqlTest {
             assertThat(service.download(1,a.id()).bytes()).isEqualTo(bytes);assertThat(service.list(1)).hasSize(2);
             assertThat(f.json.writeValueAsString(a)).doesNotContain("objectKey","requestId");
             PiPublishingMysqlTest.login("ROLE_WEB_AGENT","ROLE_SUPER_ADMIN");assertThat(service.list(1)).extracting(PiConfirmationAttachment::id).containsExactly(a.id());
-            assertThatThrownBy(()->service.download(1,b.id())).hasMessageContaining("无权");assertThatThrownBy(()->service.upload(1,"forbidden","CUSTOMER",upload)).hasMessageContaining("代理商");
+            assertThatThrownBy(()->service.download(1,b.id())).hasMessageContaining("无权");assertThatThrownBy(()->service.upload(1,"forbidden","CUSTOMER",upload)).hasMessageContaining("客户业务账号");
             PiPublishingMysqlTest.login("ROLE_WEB_OPERATOR","PERM_PI_WRITE","PERM_PI_READ");
             when(f.logs.insert(any(),any(),any(),any(),any(),any(),any(),any(),any())).thenReturn(0);
             assertThatThrownBy(()->f.tx.execute(s->{try{return service.upload(1,"rollback","CUSTOMER",upload);}catch(IOException e){throw new UncheckedIOException(e);}})).hasMessageContaining("审计");

@@ -17,7 +17,7 @@ class PiFulfillmentMigrationMysqlTest {
         var source=new UnpooledDataSource("com.mysql.cj.jdbc.Driver",System.getenv("BIKE_FULFILLMENT_MIGRATION_URL"),"root","");
         var flyway=Flyway.configure().dataSource(source).locations("classpath:db/migration")
             .javaMigrations(new com.bike.server.production.migration.V16__production_workflow(),new com.bike.server.production.migration.V57__unified_fulfillment())
-            .table("bike_schema_history").load();
+            .table("bike_schema_history").target("57").load();
         flyway.migrate();flyway.validate();assertThat(flyway.info().current().getVersion().toString()).isEqualTo("57");
         var configuration=new Configuration(new Environment("migration",new JdbcTransactionFactory(),source));
         try(var input=Resources.getResourceAsStream("mapper/PiFulfillmentLocalFixtureMapper.xml")) {

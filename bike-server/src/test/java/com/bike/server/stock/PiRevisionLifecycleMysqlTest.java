@@ -34,7 +34,7 @@ class PiRevisionLifecycleMysqlTest {
             f.tx(()->f.stock.stockOut(new StockOutRequest(1L,order,List.of("QR100"))));
             var draft=f.tx(()->svc.create(original.getId(),request("commercial")));
             assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,"USD",1)))).hasMessageContaining("币种一致");
-            assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,"CNY",2)))).hasMessageContaining("保留原客户");
+            assertThatThrownBy(()->f.tx(()->f.pis.update(draft.getId(),edit(draft,"CNY",2)))).hasMessageContaining("保留原订单客户");
             var changed=f.tx(()->f.pis.update(draft.getId(),edit(draft,"CNY",1)));
             assertThat(changed.getTotalAmount()).isEqualByComparingTo("240.00");
             var published=f.tx(()->f.pis.confirm(draft.getId()));

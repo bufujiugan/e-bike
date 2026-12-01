@@ -35,7 +35,7 @@ class SalesDocumentRoutingMysqlTest {
                 .javaMigrations(new V16__production_workflow(), new V57__unified_fulfillment(), new V58__europe_sales(), new V59__sales_document_routing())
                 .table("bike_schema_history").load();
         flyway.migrate(); flyway.validate();
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("59");
+        assertThat(flyway.info().current().getVersion().getMajor()).isGreaterThanOrEqualTo(java.math.BigInteger.valueOf(59));
         try (var connection = source.getConnection(); var sql = connection.createStatement()) {
             for (String column : List.of("bike_sales_order.sales_type", "bike_pi_template.bank_address", "bike_pi_template.swift_code",
                     "bike_pi_template.bank_code", "bike_pi_template.branch_code", "bike_pi_template.seller_registration_no", "bike_pi_template.seller_vat_no")) {

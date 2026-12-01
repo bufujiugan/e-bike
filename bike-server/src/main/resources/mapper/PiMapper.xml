@@ -24,7 +24,7 @@
     <sql id="submittedCustomerRequirement">
         (SELECT NULLIF(JSON_UNQUOTE(JSON_EXTRACT(submitted.after_data,'$.remark')),'null')
          FROM bike_operation_log submitted WHERE submitted.business_type='CUSTOMER_ORDER_SUBMIT'
-           AND submitted.business_id=CAST(o.id AS CHAR) ORDER BY submitted.id LIMIT 1)
+           AND submitted.business_id=CAST(o.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY submitted.id LIMIT 1)
     </sql>
     <select id="selectSubmittedCustomerRequirement" resultType="string">
         SELECT <include refid="submittedCustomerRequirement"/> FROM bike_sales_order o WHERE o.id=#{orderId}

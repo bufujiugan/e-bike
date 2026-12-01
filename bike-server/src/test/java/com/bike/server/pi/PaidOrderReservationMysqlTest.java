@@ -274,7 +274,7 @@ class PaidOrderReservationMysqlTest {
     }
 
     private static void reserve(PiMysqlTest.Fixture f) throws Exception {
-        f.execute("INSERT INTO " + f.prefix + "inventory_lock VALUES(1,'LOCK-1',4,2,0,2,'CONVERTED',FROM_UNIXTIME(" + DEADLINE + "))");
+        f.execute("INSERT INTO " + f.prefix + "inventory_lock(id,lock_no,product_model_id,lock_qty,released_qty,converted_qty,status,expire_time) VALUES(1,'LOCK-1',4,2,0,2,'CONVERTED',FROM_UNIXTIME(" + DEADLINE + "))");
         f.execute("INSERT INTO " + f.prefix + "order_reservation(order_id,source_lock_id,request_id,model_id,reserved_qty,expires_at) VALUES(1,1,'source-order',4,2,FROM_UNIXTIME(" + DEADLINE + "))");
     }
 

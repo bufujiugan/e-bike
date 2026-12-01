@@ -4751,5 +4751,7 @@
   "请输入有效的 ISO 4217 币种": "Enter a valid ISO 4217 currency code",
   "车型加载失败": "Could not load models",
   "订单详情加载失败": "Could not load order details",
-  "提交订单后不会自动锁定库存，最终数量以业务确认为准。": "Submitting an order does not reserve inventory. The final quantity is subject to confirmation."
+  "提交订单后不会自动锁定库存，最终数量以业务确认为准。": "Submitting an order does not reserve inventory. The final quantity is subject to confirmation.",
+  "仓库加载失败，请点击下方「重试加载」": "Failed to load warehouses. Click \"Retry\" below.",
+  "暂无启用的仓库，请先在基础资料中启用仓库": "No enabled warehouse. Enable one in master data first."
 }

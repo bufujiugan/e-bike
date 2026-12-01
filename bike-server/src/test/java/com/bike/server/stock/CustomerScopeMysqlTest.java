@@ -88,6 +88,7 @@ class CustomerScopeMysqlTest {
             management=new CustomerScopeService(mapper,audit,new ObjectMapper().findAndRegisterModules());
             when(audit.insert(any(),any(),any(),any(),any(),any(),any(),any(),any())).thenReturn(1);
             orders=new OrderServiceImpl(f.orders);
+            ReflectionTestUtils.setField(orders,"domesticSkuOrders",f.session.getMapper(com.bike.server.order.DomesticSkuOrderMapper.class));
             for(Object service:List.of(f.pis,f.locks,f.conversion,f.piConversion,f.renew,f.stock,f.dispatch,f.logistics,orders))ReflectionTestUtils.setField(service,"customerScope",access);
             grant(1,0,List.of(1L));grant(2,0,List.of(2L));
         }
@@ -220,8 +221,8 @@ class CustomerScopeMysqlTest {
     }
     @Test void reusedPartHistoryCannotRevealAnotherCustomersVehicleRecords()throws Exception {
         try(var t=new Fixture()) {
-            t.f.exec("CREATE TABLE @rework_record(id BIGINT PRIMARY KEY,rework_no VARCHAR(64),frame_sn VARCHAR(64),reason VARCHAR(500),status VARCHAR(32),operator_id BIGINT,operation_time DATETIME(3))");t.f.tables.add("rework_record");
-            t.f.exec("CREATE TABLE @rework_part_detail(rework_id BIGINT,part_type VARCHAR(32),old_part_sn VARCHAR(64),new_part_sn VARCHAR(64))");t.f.tables.add("rework_part_detail");
+            t.f.exec("CREATE TABLE @rework_record(id BIGINT PRIMARY KEY,rework_no VARCHAR(64),frame_sn VARCHAR(64),reason VARCHAR(500),status VARCHAR(32),operator_id BIGINT,operation_time DATETIME(3)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");t.f.tables.add("rework_record");
+            t.f.exec("CREATE TABLE @rework_part_detail(rework_id BIGINT,part_type VARCHAR(32),old_part_sn VARCHAR(64),new_part_sn VARCHAR(64)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");t.f.tables.add("rework_part_detail");
             t.f.exec("UPDATE @vehicle SET current_customer_id=CASE id WHEN 100 THEN 1 WHEN 101 THEN 2 END WHERE id IN (100,101)");
             t.f.exec("INSERT INTO @vehicle_part_binding(vehicle_id,part_type,part_sn,is_current) VALUES(100,'MOTOR','REUSED',1),(101,'MOTOR','REUSED',0)");
             t.f.exec("INSERT INTO @rework_record SELECT id,CONCAT('RW-',id),frame_sn,'更换部件','COMPLETED',1,NOW(3) FROM @vehicle WHERE id IN (100,101)");

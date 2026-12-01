@@ -45,11 +45,11 @@ class ProductionAttachmentMysqlTest {
             assertThatThrownBy(()->service.uploadSku(999,"new",file)).hasMessageContaining("SKU不存在");
             login("PERM_ASSEMBLY_OPERATE");assertThatThrownBy(()->service.uploadSku(1,"bad",file)).isInstanceOf(BusinessException.class);
             assertThat(service.upload("issue-1","original",new MockMultipartFile("file","问题.webp","image/webp",bytes))).containsEntry("contentType","image/webp");
-            login("ROLE_WEB_AGENT","ROLE_SUPER_ADMIN");assertThatThrownBy(()->service.content(id)).hasMessageContaining("代理商");
+            login("ROLE_WEB_AGENT","ROLE_SUPER_ADMIN");assertThatThrownBy(()->service.content(id)).hasMessageContaining("客户业务账号");
             login("PERM_ASSEMBLY_OPERATE");
             ((UsernamePasswordAuthenticationToken)SecurityContextHolder.getContext().getAuthentication()).setDetails(new com.bike.server.auth.UserAuthRecord(1,"images","","AGENT",1L,null,true));
-            assertThatThrownBy(()->service.content(id)).hasMessageContaining("代理商");
-            assertThatThrownBy(()->service.upload("issue-1","agent",new MockMultipartFile("file","proof.webp","image/webp",bytes))).hasMessageContaining("代理商");
+            assertThatThrownBy(()->service.content(id)).hasMessageContaining("客户业务账号");
+            assertThatThrownBy(()->service.upload("issue-1","agent",new MockMultipartFile("file","proof.webp","image/webp",bytes))).hasMessageContaining("客户业务账号");
             assertThat(f.count()).isEqualTo(2);
         }
     }
@@ -133,7 +133,7 @@ class ProductionAttachmentMysqlTest {
                     jdbc.execute(ddl.substring(ddl.indexOf("ALTER TABLE bike_production_attachment"),ddl.indexOf("ALTER TABLE bike_pi_payment_attachment")).trim().replace("bike_",prefix));
                 }
                 try(var input=Resources.getResourceAsStream("db/migration/V56__sku_image_upload_drafts.sql")) {
-                    String ddl=new String(input.readAllBytes(),StandardCharsets.UTF_8).replace("bike_",prefix);
+                    String ddl=new String(input.readAllBytes(),StandardCharsets.UTF_8).replace("bike_",prefix).replace("CONSTRAINT fk_production_attachment_draft","CONSTRAINT "+prefix+"fk_draft");
                     for(String statement:ddl.split(";"))if(!statement.isBlank())jdbc.execute(statement.trim());
                     created.add(prefix+"sku_image_draft");
                 }
@@ -158,6 +158,9 @@ class ProductionAttachmentMysqlTest {
         long count(){return jdbc.queryForObject("SELECT COUNT(*) FROM "+prefix+"production_attachment",Long.class);}
         long countDraft(String draftToken){return jdbc.queryForObject("SELECT COUNT(*) FROM "+prefix+"production_attachment WHERE draft_token=?",Long.class,draftToken);}
         long auditCount(){return jdbc.queryForObject("SELECT COUNT(*) FROM "+prefix+"operation_log",Long.class);}
-        @Override public void close(){for(String table:created.reversed())jdbc.execute("DROP TABLE "+table);}
+        @Override public void close(){
+            // 附件表引用草稿表，逐张倒序删除会先删被引用表；一条语句同时删除互相引用的表。
+            if(!created.isEmpty())jdbc.execute("DROP TABLE IF EXISTS "+String.join(",",created.reversed()));
+        }
     }
 }
