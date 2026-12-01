@@ -52,7 +52,7 @@
                p.tax_amount,p.freight_amount,p.other_fee_amount,p.total_amount,p.deposit_required_amount,p.shipment_required_amount,
                COALESCE((SELECT SUM(x.amount) FROM bike_pi_payment x JOIN bike_pi px ON px.id=x.pi_id
                          WHERE (px.series_id=p.series_id OR (px.series_id IS NULL AND p.series_id IS NULL AND px.id=p.id)) AND x.status='CONFIRMED'),0) paid_amount,
-               JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.businessOwner')) business_owner,
+               NULLIF(JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.businessOwner')),'null') business_owner,
                p.document_snapshot document_json,p.remark,p.released_at,p.created_at,p.updated_at
         FROM bike_pi p LEFT JOIN bike_agent a ON a.id=p.agent_id
         LEFT JOIN bike_sales_order o ON o.id=p.source_order_id

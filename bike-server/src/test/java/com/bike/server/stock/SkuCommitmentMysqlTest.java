@@ -346,7 +346,7 @@ class SkuCommitmentMysqlTest {
                     "agent(id BIGINT PRIMARY KEY,agent_name VARCHAR(100),status VARCHAR(32))",
                     "agent_model_access(agent_id BIGINT,model_id BIGINT,enabled INT)",
                     "product_model(id BIGINT PRIMARY KEY,model_name VARCHAR(100),enabled INT)",
-                    "production_sku(id BIGINT PRIMARY KEY,model_id BIGINT,sku_code VARCHAR(64),product_name VARCHAR(100),specification VARCHAR(100),enabled INT)",
+                    "production_sku(id BIGINT PRIMARY KEY,model_id BIGINT,sku_code VARCHAR(64),product_name VARCHAR(100),specification VARCHAR(100),enabled INT,customs_model VARCHAR(40) NULL)",
                     "sales_order(id BIGINT AUTO_INCREMENT PRIMARY KEY,order_no VARCHAR(64),customer_id BIGINT,agent_id BIGINT,status VARCHAR(32),sales_type VARCHAR(16),planned_ship_date DATE,remark VARCHAR(500),created_by BIGINT,created_at DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),updated_at DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),transport_arrangement VARCHAR(32),transport_remark VARCHAR(500))",
                     "sales_order_item(id BIGINT AUTO_INCREMENT PRIMARY KEY,order_id BIGINT,product_model_id BIGINT,ordered_qty INT,shipped_qty INT DEFAULT 0)",
                     "production_mutex(id INT PRIMARY KEY)",
@@ -391,7 +391,7 @@ class SkuCommitmentMysqlTest {
                 exec("INSERT INTO @agent VALUES(9,'代理商','ENABLED')");
                 exec("INSERT INTO @agent_model_access VALUES(9,4,1)");
                 exec("INSERT INTO @product_model VALUES(4,'城市车',1),(5,'山地车',1)");
-                exec("INSERT INTO @production_sku VALUES(10,4,'RED','红车','红',1),(11,4,'BLUE','蓝车','蓝',1),(12,5,'GREEN','绿车','绿',1)");
+                exec("INSERT INTO @production_sku(id,model_id,sku_code,product_name,specification,enabled) VALUES(10,4,'RED','红车','红',1),(11,4,'BLUE','蓝车','蓝',1),(12,5,'GREEN','绿车','绿',1)");
                 exec("INSERT INTO @warehouse VALUES(1,'库房','ENABLED')");
                 exec("INSERT INTO @warehouse_location VALUES(1,1,'库位','ENABLED')");
                 addVehicle(100,10);addVehicle(101,11);addVehicle(102,null);

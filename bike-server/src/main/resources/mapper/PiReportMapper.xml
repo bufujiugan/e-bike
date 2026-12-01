@@ -12,7 +12,7 @@
       COALESCE(pay.amount,0) paidAmount,
       COALESCE(q.orderedQty,items.quantity,0) orderedQty,COALESCE(q.shippedQty,0) shippedQty,
       COALESCE(q.remainingQty,items.quantity,0) remainingQty,
-      p.revision,JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.businessOwner')) businessOwner
+      p.revision,NULLIF(JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.businessOwner')),'null') businessOwner
     FROM bike_pi p JOIN bike_pi_series series ON series.id=p.series_id
     LEFT JOIN (SELECT pi_id,SUM(ordered_qty) quantity FROM bike_pi_item GROUP BY pi_id) items ON items.pi_id=p.id
     LEFT JOIN (SELECT original.series_id,SUM(payment.amount) amount FROM bike_pi_payment payment

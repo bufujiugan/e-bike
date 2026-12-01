@@ -126,8 +126,9 @@ class PiReportMysqlTest {
                     assertThat(f.pis.list(keyword,"CONFIRMED",1,20).total()).isEqualTo(1);return null;});
                 t.as(2,()->{assertThat(f.pis.list(keyword,null,1,100).total()).isZero();return null;});
             }
-            // Cancelled remainder remains historical ordered quantity but no longer belongs in a shipping queue.
-            f.tx(()->t.orders.cancel(pi.getFulfillment().stream().filter(i->i.skuId()==12).findFirst().orElseThrow().orderId(),"取消未发子单"));
+            // 多 SKU PI 只生成一张履约订单（313ea69）；已部分出库后不能作废，改为关闭剩余数量。
+            // Closed remainder remains historical ordered quantity but no longer belongs in a shipping queue.
+            f.tx(()->f.renew.closeRemainder(pi.getFulfillment().stream().filter(i->i.skuId()==12).findFirst().orElseThrow().orderId(),"关闭未发剩余"));
             finance();assertThat(count(service(t),"PARTIAL_SHIPMENT")).isZero();
         }
     }
