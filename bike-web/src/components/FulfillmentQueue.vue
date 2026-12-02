@@ -6,19 +6,21 @@ import api from '../api'
 import { hasPermission, hasRole, type PermissionContext } from '../permissions'
 import Pagination from './table/Pagination.vue'
 
-const props = defineProps<{ kind: 'locks' | 'orders'; context: PermissionContext | null; refreshKey?: number }>()
+const props = defineProps<{ kind: 'locks' | 'orders'; context: PermissionContext | null; refreshKey?: number; inProgressOnly?: boolean }>()
 const emit = defineEmits<{ convert: [lockNo: string]; order: [orderNo: string] }>()
 const rows = ref<any[]>([]), total = ref(0), page = ref(1), keyword = ref(''), status = ref(''), busy = ref(false), error = ref('')
 const linked = ref<any[]>([]), linkedTotal = ref(0), linkedPage = ref(1), linkedLock = ref<any>(), linkedBusy = ref(false), linkedError = ref('')
 let version = 0, linkedVersion = 0
 const canConvert = computed(() => !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR') && hasPermission(props.context, 'ORDER_WRITE') && hasPermission(props.context, 'AGENT_LOCK_WRITE'))
 const names: Record<string,string> = { LOCKED:'锁定中', PARTIAL_CONVERTED:'部分转订单', CONVERTED:'已转订单', RELEASED:'已释放', EXPIRED:'已到期', DRAFT:'草稿', PENDING:'待确认', CONFIRMED:'待出库', PARTIAL_SHIPPED:'部分出库', SHIPPED:'已完成', CANCELLED:'已作废', CLOSED:'已关闭' }
+const inProgressStatuses = ['DRAFT', 'PENDING', 'CONFIRMED', 'PARTIAL_SHIPPED']
+const orderStatuses = computed(() => props.inProgressOnly ? inProgressStatuses : [...inProgressStatuses, 'SHIPPED', 'CANCELLED', 'CLOSED'])
 const time = (value?: string) => value ? value.replace('T', ' ').slice(0, 19) : '—'
 const remaining = (row: any) => Math.max(0, row.lockQty - row.releasedQty - row.convertedQty)
 async function load() {
   const current = ++version; busy.value = true; error.value = ''
   try {
-    const response = (await api.get(props.kind === 'orders' ? '/api/orders' : '/api/inventory-locks', { params: { page:page.value, pageSize:20, ...(props.kind === 'orders' ? {keyword:keyword.value.trim() || undefined,status:status.value || undefined} : {}) } })).data.data
+    const response = (await api.get(props.kind === 'orders' ? '/api/orders' : '/api/inventory-locks', { params: { page:page.value, pageSize:20, ...(props.kind === 'orders' ? {keyword:keyword.value.trim() || undefined,status:status.value || (props.inProgressOnly ? inProgressStatuses.join(',') : undefined)} : {}) } })).data.data
     if (current === version) { rows.value = response.records; total.value = response.total }
   } catch (cause) { if (current === version) { error.value = api.isAxiosError(cause) ? cause.response?.data?.message ?? '待办加载失败' : '待办加载失败'; rows.value = []; total.value = 0 } }
   finally { if (current === version) busy.value = false }
@@ -36,8 +38,8 @@ watch(() => [props.kind, props.refreshKey], () => { page.value = 1; void load() 
 </script>
 <template>
   <section class="fulfillment-queue sm-card">
-    <div class="queue-toolbar"><div><h3>{{ kind === 'locks' ? tr('库存锁定 → 销售订单') : tr('销售订单 → 出库交付') }}</h3><p>{{ trInline("按创建时间倒序 ·") }} {{ kind === 'locks' ? tr('查看锁定，原地转单并继续确认') : tr('打开一张订单，集中处理确认、PI 放行和出库核对') }}</p></div><el-button :loading="busy" @click="load">{{ tr("刷新") }}</el-button></div>
-    <form v-if="kind === 'orders'" class="queue-toolbar" @submit.prevent="search"><el-input v-model="keyword" :placeholder='tr("搜索订单号 / 客户")' clearable /><el-select v-model="status" :aria-label='tr("订单状态")' :placeholder='tr("全部状态")' clearable><el-option v-for="key in ['DRAFT','PENDING','CONFIRMED','PARTIAL_SHIPPED','SHIPPED','CANCELLED','CLOSED']" :key="key" :value="key" :label="tr(names[key])" /></el-select><el-button native-type="submit" type="primary">{{ tr("查询") }}</el-button></form>
+    <div class="queue-toolbar"><div><h3>{{ kind === 'locks' ? tr('库存锁定 → 销售订单') : tr(inProgressOnly ? '正在进行' : '销售订单 → 出库交付') }}</h3><p>{{ trInline("按创建时间倒序 ·") }} {{ kind === 'locks' ? tr('查看锁定，原地转单并继续确认') : tr('打开一张订单，集中处理确认、PI 放行和出库核对') }}</p></div><el-button :loading="busy" @click="load">{{ tr("刷新") }}</el-button></div>
+    <form v-if="kind === 'orders'" class="queue-toolbar" @submit.prevent="search"><el-input v-model="keyword" :placeholder='tr("搜索订单号 / 客户")' clearable /><el-select v-model="status" :aria-label='tr("订单状态")' :placeholder='tr("全部状态")' clearable><el-option v-for="key in orderStatuses" :key="key" :value="key" :label="tr(names[key])" /></el-select><el-button native-type="submit" type="primary">{{ tr("查询") }}</el-button></form>
     <el-alert v-if="error" :title="tr(error)" type="error" :closable="false" />
     <el-table v-loading="busy" :data="rows" max-height="520" :empty-text='tr("暂无记录")'>
       <RecordIdColumn />

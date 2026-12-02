@@ -200,7 +200,10 @@ public class DomesticSkuOrderServiceImpl implements DomesticSkuOrderService {
             if (lock == null || lock.getSkuId() == null) {
                 throw new BusinessException("INVENTORY_LOCK_NOT_FOUND", "有效的 SKU 锁定不存在");
             }
-            if (!Objects.equals(lock.getCustomerId(), request.customerId())
+            // 代理商自锁时尚未指定订单客户，只有具备全客户范围的业务员可在转单时指定。
+            customerScope.requireCustomer(lock.getCustomerId());
+            boolean assignCustomer = lock.isCustomerSkuLock() && lock.getCustomerId() == null && request.sources().size() == 1;
+            if ((!assignCustomer && !Objects.equals(lock.getCustomerId(), request.customerId()))
                     || !Objects.equals(lock.getAgentId(), request.agentId())) {
                 throw new BusinessException("LOCK_CUSTOMER_MISMATCH", "合并转单须选择同一订单客户、同一所属客户的锁定");
             }

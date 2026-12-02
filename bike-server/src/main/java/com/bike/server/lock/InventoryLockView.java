@@ -3,6 +3,10 @@ package com.bike.server.lock;
 import java.time.LocalDateTime;
 
 public class InventoryLockView {
+    public boolean isCustomerSkuLock() { return "CUSTOMER_SKU".equals(scopeType); }
+    public String getCustomerRequirement() {
+        return isCustomerSkuLock() && lockRequestId != null ? remark : null;
+    }
     private Long lockRequestId;
     private String productName;
     public Long getLockRequestId() { return lockRequestId; }

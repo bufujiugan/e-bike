@@ -6,13 +6,14 @@ import type { NavItem } from '../config/page-presentation'
 import ProductionManager from './ProductionManager.vue'
 import SkuInventoryPanel from './SkuInventoryPanel.vue'
 import FulfillmentQueue from './FulfillmentQueue.vue'
+import CompletedOrdersPage from '../views/CompletedOrdersPage.vue'
 import PiWorkspace from './PiWorkspace.vue'
 import AppIcon from './AppIcon.vue'
 import MascotCompanion from './common/MascotCompanion.vue'
 
 const props = defineProps<{ context: PermissionContext | null; username: string; refreshKey: number; customerLinks?: NavItem[] }>()
 const emit = defineEmits<{ navigate: [key: string]; guide: []; convert: [lockNo: string]; order: [orderNo: string] }>()
-const stepIcons: Record<string, string> = { tasks: 'tasks', skus: 'inventory', prints: 'printer', inventory: 'network', orders: 'orders', locks: 'tasks', pis: 'info' }
+const stepIcons: Record<string, string> = { tasks: 'tasks', skus: 'inventory', prints: 'printer', inventory: 'network', 'in-progress': 'clock', completed: 'check' }
 const areaWatermarks: Record<string, string> = { production: 'chart', sales: 'truck', warehouse: 'home' }
 type SkuContext = { id:number; skuCode:string; modelId:number }
 function readSkuContext(): SkuContext | undefined {
@@ -28,13 +29,16 @@ const steps = computed(() => [
   { key:'tasks', title:'生产单', detail:'建单 · 扫码 · 打印 · 入库', allowed:productionRead.value },
   { key:'prints', title:'打印队列', detail:'标签与补打', allowed:productionRead.value },
   { key:'inventory', title:'库存与锁定', detail:'核对库存 · 为客户锁定', allowed:!hasRole(props.context,'PDA_OPERATOR') && hasAnyPermission(props.context,['INVENTORY_READ','AGENT_INVENTORY_READ']) },
+  { key:'in-progress', title:'正在进行', detail:'跟进待确认和待出库的订单', allowed:hasPermission(props.context,'ORDER_READ') },
+  { key:'completed', title:'已完成', detail:'查看订单详情和出库记录', allowed:hasPermission(props.context,'ORDER_READ') },
+  // 操作指南和历史链接仍可直接打开原有办理页面。
   { key:'locks', title:'锁定转订单', detail:'原地转单 · 保留占用', allowed:internal.value && hasAnyPermission(props.context,['AGENT_INVENTORY_READ','AGENT_LOCK_WRITE']) },
   { key:'orders', title:'订单与出库', detail:'确认 · 发货 · 出库明细', allowed:hasPermission(props.context,'ORDER_READ') },
   { key:'pis', title:'PI 与履约', detail:'收款 · 放行 · 交付', allowed:hasPermission(props.context,'PI_READ') && !hasRole(props.context,'PDA_OPERATOR') },
 ].filter(step => !props.customerLinks && step.allowed))
 const areas = computed(() => [
   { key: 'production', title: '生产作业', icon: 'production', description: '新建或打开一张生产单，在同一页完成扫码、打印和入库。', hint: '建单 → 扫码生产 → 标签打印 → 实物入库', keys: ['tasks', 'skus', 'prints'] },
-  { key: 'sales', title: '销售与交付', icon: 'orders', description: '围绕一张订单，完成从锁定到交付的办理。', hint: '锁定转单 → 订单确认 → PI 与交付', keys: ['orders', 'locks', 'pis'] },
+  { key: 'sales', title: '销售与交付', icon: 'orders', description: '按订单进度办理或查询。', hint: '', keys: ['in-progress', 'completed'] },
   { key: 'warehouse', title: '库存与锁定', icon: 'inventory', description: '按商品核对可用库存，为客户锁定所需数量。', hint: '核对规格 → 查看库存 → 客户锁定', keys: ['inventory'] },
 ].map(area => ({ ...area, steps: area.keys.flatMap(key => steps.value.filter(step => step.key === key)) })).filter(area => area.steps.length))
 const shortcuts = computed(() => [
@@ -135,7 +139,7 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
                 <AppIcon class="step-chevron" name="chevron" />
               </button>
             </div>
-            <p class="area-hint"><span>{{ tr(area.hint) }}</span><AppIcon name="arrow" /></p>
+            <p v-if="area.hint" class="area-hint"><span>{{ tr(area.hint) }}</span><AppIcon name="arrow" /></p>
           </article>
         </div>
         <el-empty v-if="!areas.length" :description='tr("当前账号暂无可办理业务，请从左侧进入已授权页面。")' />
@@ -143,7 +147,7 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
       <section v-if="shortcuts.length" class="workbench-shortcuts" :aria-label='tr("查询与跟进")'><div class="workbench-section-title"><div><h2>{{ tr("查询与跟进") }}</h2><p>{{ tr("需要了解进度或处理问题时，从这里进入。") }}</p></div></div><div class="shortcut-grid"><button v-for="shortcut in shortcuts" :key="shortcut.key" @click="emit('navigate', shortcut.key)"><span class="shortcut-icon"><AppIcon :name="shortcut.icon" /></span><span class="shortcut-copy"><strong>{{ tr(shortcut.title) }}</strong><small>{{ tr(shortcut.detail) }}</small></span><AppIcon name="arrow" /></button></div></section>
     </template>
     <section v-else class="workflow-header">
-      <div class="workflow-heading"><div class="workflow-location"><button class="workflow-back" @click="choose('home')"><AppIcon name="home" />{{ tr("工作台首页") }}</button><span>/</span><h2>{{ tr(currentArea?.title ?? '') }}</h2></div><el-button text @click="emit('guide')">{{ tr("操作指南") }}</el-button></div>
+      <div class="workflow-heading"><div class="workflow-location"><button class="workflow-back" @click="choose('home')"><AppIcon name="home" />{{ tr("工作台首页") }}</button><span>/</span><h2>{{ tr(currentArea?.title ?? currentStep?.title ?? '') }}</h2></div><el-button text @click="emit('guide')">{{ tr("操作指南") }}</el-button></div>
       <nav class="workflow-areas" :aria-label='tr("业务分区")'><button v-for="area in areas" :key="area.key" :class="{ active: currentArea?.key === area.key }" :aria-pressed="currentArea?.key === area.key" @click="choose(area.steps[0]!.key)"><AppIcon :name="area.icon" />{{ tr(area.title) }}</button></nav>
       <nav class="workflow-stages" :aria-label='tr("业务办理环节")'><button v-for="step in currentArea?.steps" :key="step.key" :class="{ active: stage === step.key }" :aria-current="stage === step.key ? 'page' : undefined" @click="choose(step.key)">{{ tr(step.title) }}</button><span class="workflow-stage-hint">{{ tr(currentStep?.detail ?? '') }}</span></nav>
       <div v-if="selectedSku" class="workflow-context"><span><AppIcon name="inventory" />{{ tr("当前商品") }} <strong>{{ selectedSku.skuCode }}</strong><small>{{ tr("用于商品、生产和库存查询；订单与 PI 仍展示全部记录") }}</small></span><el-button link @click="clearSku">{{ tr("清除商品范围") }}</el-button></div>
@@ -154,7 +158,8 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
       :initial-sku-id="selectedSku?.id" :initial-model-id="selectedSku?.modelId"
       @navigate="navigate"
       @convert="lockNo => emit('convert', lockNo)" />
-    <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders'" :key="stage" :kind="stage" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
+    <CompletedOrdersPage v-else-if="stage === 'completed'" />
+    <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders' || stage === 'in-progress'" :key="stage" :kind="stage === 'locks' ? 'locks' : 'orders'" :in-progress-only="stage === 'in-progress'" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
     <PiWorkspace v-else-if="stage === 'pis'" :context="context" :allow-create="false" generic-entry @navigate="navigate" />
     </template>
   </div>

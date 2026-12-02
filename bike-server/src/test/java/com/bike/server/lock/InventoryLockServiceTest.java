@@ -107,6 +107,15 @@ class InventoryLockServiceTest {
         Mockito.verify(mapper, Mockito.never()).insert(Mockito.anyString(), Mockito.any(), Mockito.any(), Mockito.any());
     }
 
+    private InventoryLockServiceImpl serviceWithSkuStock(InventoryLockMapper mapper) {
+        var inventory = Mockito.mock(com.bike.server.stock.SkuInventoryMapper.class);
+        Mockito.when(inventory.lockSkuModel(10L)).thenReturn(1L);
+        Mockito.when(inventory.snapshot(10L, 0)).thenReturn(new com.bike.server.stock.SkuInventorySnapshot(3, 0, 0));
+        var service = com.bike.server.common.CustomerScopeTestSupport.isolated(new InventoryLockServiceImpl(mapper));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "skuInventory", inventory);
+        return service;
+    }
+
     @Test
     void createUsesConfiguredExpiryAndWritesDetail() {
         InventoryLockMapper mapper = Mockito.mock(InventoryLockMapper.class);
@@ -120,8 +129,8 @@ class InventoryLockServiceTest {
         InventoryLockView created = lock(8L, 1L, "LOCKED", 2, 0, 0);
         Mockito.when(mapper.selectById(8L)).thenReturn(created);
 
-        InventoryLockView result = com.bike.server.common.CustomerScopeTestSupport.isolated(new InventoryLockServiceImpl(mapper))
-                .create(new InventoryLockCreateRequest(1L, 1L, 2, LocalDateTime.now().plusHours(2), "test"));
+        InventoryLockView result = serviceWithSkuStock(mapper)
+                .create(new InventoryLockCreateRequest(1L, 1L, 2, LocalDateTime.now().plusHours(2), "test", 10L));
 
         assertThat(result.getId()).isEqualTo(8L);
         Mockito.verify(mapper).insertDetail(Mockito.anyString(), Mockito.eq(1L), Mockito.eq(2));
@@ -149,8 +158,8 @@ class InventoryLockServiceTest {
         Mockito.when(mapper.countAuthorizedModel(101L, 1L)).thenReturn(1);
         Mockito.when(mapper.lockAgentAccess(101L)).thenReturn(101L);
 
-        InventoryLockView result = com.bike.server.common.CustomerScopeTestSupport.isolated(new InventoryLockServiceImpl(mapper))
-                .create(new InventoryLockCreateRequest(null, 1L, 1, databaseTime.plusHours(120), "agent lock"));
+        InventoryLockView result = serviceWithSkuStock(mapper)
+                .create(new InventoryLockCreateRequest(null, 1L, 1, databaseTime.plusHours(120), "agent lock", 10L));
 
         assertThat(result.getAgentId()).isEqualTo(101L);
         Mockito.verify(mapper).insert(Mockito.anyString(), Mockito.argThat(request -> request.agentId().equals(101L)),

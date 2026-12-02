@@ -13,6 +13,51 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 @EnabledIfEnvironmentVariable(named="BIKE_MYSQL_TEST_URL",matches=".+")
 class PiConversionMysqlTest {
+    @Test void customerLocksExactSkuAndPiKeepsSpecificationAndRequirement() throws Exception {
+        try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
+            try (var stream = org.apache.ibatis.io.Resources.getResourceAsStream("db/migration/V72__customer_sku_lock_scope.sql")) {
+                var migration = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                f.jdbc.execute(migration.replace("bike_inventory_lock", f.prefix + "inventory_lock")
+                        .replace("ck_lock_scope", f.prefix + "ck_lock_scope")
+                        .replace("ck_inventory_lock_owner_sku", f.prefix + "ck_inventory_lock_owner_sku"));
+            }
+            var service = new com.bike.server.lock.InventoryLockServiceImpl(f.lockMapper);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "guard", f.guard);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "skuInventory", f.inventory);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "lockRequests", f.session.getMapper(com.bike.server.lock.SkuLockMapper.class));
+            f.addVehicle(103, 10);
+            var request = new com.bike.server.lock.InventoryLockService.CustomerLockRequest("agent-red", 4, 2, "单独包装", 10L);
+            java.util.function.Function<com.bike.server.lock.InventoryLockService.CustomerLockRequest,
+                    com.bike.server.lock.InventoryLockService.CustomerLockReceipt> submit = input -> f.tx(() -> {
+                var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken("agent", null, List.of(
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_WEB_AGENT"),
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_AGENT_LOCK_WRITE")));
+                auth.setDetails(new com.bike.server.auth.UserAuthRecord(9L, "agent", "", "AGENT", 9L, null, true));
+                org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+                return service.lockCustomerInventory(input);
+            });
+            assertThat(f.tx(() -> service.listLockableSkus(4))).extracting(option -> option.skuCode()).containsExactly("BLUE", "RED");
+            code(() -> submit.apply(new com.bike.server.lock.InventoryLockService.CustomerLockRequest("missing",4,1)), "LOCK_SKU_REQUIRED");
+            code(() -> submit.apply(new com.bike.server.lock.InventoryLockService.CustomerLockRequest("wrong",4,1,null,12L)), "LOCK_SKU_MISMATCH");
+            var receipt = submit.apply(request);
+            assertThat(submit.apply(request)).isEqualTo(receipt);
+            code(() -> submit.apply(new com.bike.server.lock.InventoryLockService.CustomerLockRequest("agent-red",4,2,"单独包装",11L)), "INVENTORY_LOCK_REQUEST_CONFLICT");
+            code(() -> submit.apply(new com.bike.server.lock.InventoryLockService.CustomerLockRequest("another-red",4,1,null,10L)), "INVENTORY_NOT_ENOUGH");
+            assertThat(f.tx(() -> service.listLockableSkus(4))).extracting(option -> option.skuCode()).containsExactly("BLUE");
+            var lock = f.lockMapper.selectByNo(receipt.lockNo());
+            assertThat(lock.getSkuCode()).isEqualTo("RED");
+            assertThat(f.lockMapper.selectConvertibleSources(lock.getId(), null)).extracting(row -> row.getId()).containsExactly(lock.getId());
+            var doc = new PiDocumentSnapshot("卖方",null,null,null,null,null,null,null,"预付","客户自提","DOMESTIC","1");
+            java.util.function.LongFunction<PiConversionRequest> convert = sku -> new PiConversionRequest("pi-red",
+                    List.of(new PiConversionRequest.Source(lock.getId(), 1)),new PiCreateRequest(1L,9L,null,"DOMESTIC","CNY",
+                    null,null,null,null,BigDecimal.TEN,new BigDecimal("100"),null,doc,List.of(item(sku))));
+            code(() -> f.tx(() -> f.piConversion.convert(convert.apply(11))), "ORDER_SKU_MISMATCH");
+            var pi = f.tx(() -> f.piConversion.convert(convert.apply(10)));
+            assertThat(pi.getRemark()).isEqualTo("单独包装");
+            assertThat(f.lockMapper.selectByNo(receipt.lockNo()).getConvertedQty()).isEqualTo(1);
+        }
+    }
+
     @Test void modelLockSelectsAnAvailableSkuAndPreservesItsOriginalHold() throws Exception {
         try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
             f.legacyLock(2);

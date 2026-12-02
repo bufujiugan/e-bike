@@ -15,13 +15,19 @@ public interface InventoryLockService {
     InventoryLockView convert(long id,int quantity);
     PageResponse<LegacyConversionAuditView> legacyConversions(long page,long pageSize);
 
+    java.util.List<LockSkuOption> listLockableSkus(long modelId);
+    record LockSkuOption(long skuId, String skuCode, String productName, String specification, long availableQty) {}
+
     record CustomerLockRequest(@NotBlank @Size(max = 64) String requestId, @Positive long modelId,
-                               @Positive int quantity, @Size(max = 500) String customerRequirement) {
+                               @Positive int quantity, @Size(max = 500) String customerRequirement, Long skuId) {
         public CustomerLockRequest {
             customerRequirement = customerRequirement == null || customerRequirement.isBlank() ? null : customerRequirement.strip();
         }
+        public CustomerLockRequest(String requestId, long modelId, int quantity, String customerRequirement) {
+            this(requestId, modelId, quantity, customerRequirement, null);
+        }
         public CustomerLockRequest(String requestId, long modelId, int quantity) {
-            this(requestId, modelId, quantity, null);
+            this(requestId, modelId, quantity, null, null);
         }
     }
     record CustomerLockReceipt(String lockNo, Instant expireTime) {}

@@ -86,6 +86,7 @@ public class PiConversionService {
             if(!prior.payloadHash().equals(hash)) fail("PI_CONVERSION_CONFLICT","同一转换标识不能用于不同内容");
             return pis.get(prior.piId());
         }
+        var customerRequirements = new LinkedHashSet<String>();
         InventoryLockView modelLock = null;
         var expected=new TreeMap<Long,Long>();
         for(var source:sources) {
@@ -100,9 +101,12 @@ public class PiConversionService {
                 expected.put(request.pi().items().getFirst().skuId(), (long)source.quantity());
                 continue;
             }
-            if(lock.getSkuId()==null||!"SKU".equals(lock.getScopeType())) fail("PI_SKU_LOCK_REQUIRED","请选择有效的来源锁定");
-            if(!Objects.equals(lock.getCustomerId(),request.pi().customerId())||!Objects.equals(lock.getAgentId(),request.pi().agentId()))
+            if(lock.getSkuId()==null||(!lock.isCustomerSkuLock() && !"SKU".equals(lock.getScopeType()))) fail("PI_SKU_LOCK_REQUIRED","请选择有效的来源锁定");
+            customerScope.requireCustomer(lock.getCustomerId());
+            boolean assignCustomer = lock.isCustomerSkuLock() && lock.getCustomerId()==null && sources.size()==1;
+            if((!assignCustomer && !Objects.equals(lock.getCustomerId(),request.pi().customerId()))||!Objects.equals(lock.getAgentId(),request.pi().agentId()))
                 fail("LOCK_CUSTOMER_MISMATCH","所有锁定必须属于PI所选的同一订单客户与所属客户");
+            if (lock.getCustomerRequirement() != null) customerRequirements.add(lock.getCustomerRequirement());
             expected.merge(lock.getSkuId(),(long)source.quantity(),Long::sum);
         }
         var actual=new TreeMap<Long,Long>();
@@ -123,6 +127,7 @@ public class PiConversionService {
         var piRequest = request.pi();
         if (modelLock != null && modelLock.getLockRequestId() != null)
             piRequest = piRequest.withSourceRequirement(modelLock.getRemark());
+        if (!customerRequirements.isEmpty()) piRequest = piRequest.withSourceRequirement(String.join("\n", customerRequirements));
         PiView pi=pis.create(piRequest);
         if(series.link(pi.getId(),order.getId(),"SKU_CONVERSION")!=1) fail("PI_CONVERSION_FAILED","履约订单关联失败");
         if(series.saveConversion(CurrentOperator.id(),request.requestId(),hash,pi.getId())!=1) fail("PI_CONVERSION_FAILED","转换幂等记录保存失败");

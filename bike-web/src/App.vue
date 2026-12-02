@@ -11,6 +11,8 @@ import LanguageMenu from './components/layout/LanguageMenu.vue'
 import { componentLocale, tr, trInline } from './i18n/language'
 import AccountSettingsDialog from './components/layout/AccountSettingsDialog.vue'
 import BusinessModulePage from './views/BusinessModulePage.vue'
+import LockSkuPicker from './components/LockSkuPicker.vue'
+import type { LockSku } from './customer-status-api'
 import { salesTypeOptions, salesTypeNavKey, setSalesIntent, type SalesIntent, type SalesType } from './sales-routing'
 import { transportOptions, type TransportArrangement } from './order-transport'
 import OrderTransportFields from './components/OrderTransportFields.vue'
@@ -474,6 +476,7 @@ function locateLinkedOrder(orderNo: string) {
   journeyOrderNo.value = orderNo
 }
 const lockOrderForm = reactive({ lockId: 0, lockNo: '', quantity: 1, remaining: 1, fixedCustomer: false, customerRequirement: '', modelName: '', skuCode: '', customerId: null as number | null, agentId: null as number | null, plannedShipDate: '', requestId: '', salesType: '' as '' | SalesType, europeTradeType: 'EXPORT' as 'DOMESTIC' | 'EXPORT' })
+const boundLockSku = ref<PiLockOption>()
 const modelSkuOptions = ref<PiLockOption[]>([])
 const chosenModelSkuId = ref<number>()
 const modelSkuBusy = ref(false)
@@ -558,7 +561,7 @@ function continueLockToPi() {
   const sources = canSelectLockSources.value
     ? selectedLockSources.value.map(({ id, lockNo, quantity }) => ({ lockId: id, lockNo, quantity }))
     : [{ lockId: lockOrderForm.lockId, lockNo: lockOrderForm.lockNo, quantity: lockOrderForm.quantity }]
-  setSalesIntent({ kind: 'lock', salesType, sources, modelSku: choosingModelSku.value ? chosenModelSku.value : undefined, wholeBatch: hasBatchLockSelection.value, europeTradeType: salesType === 'EUROPE' ? lockOrderForm.europeTradeType : undefined,
+  setSalesIntent({ kind: 'lock', salesType, sources, modelSku: choosingModelSku.value ? chosenModelSku.value : boundLockSku.value, wholeBatch: hasBatchLockSelection.value, europeTradeType: salesType === 'EUROPE' ? lockOrderForm.europeTradeType : undefined,
     customerId: lockOrderForm.customerId, customerName: customer?.name })
   lockOrderVisible.value = false
   navigate(salesTypeNavKey(salesType))
@@ -650,6 +653,8 @@ async function saveAgentAccess() {
   } finally { agentAccessSaving.value = false }
 }
 const rolesLoaded = ref(false)
+const actionLockSku = ref<LockSku | null>(null)
+const actionLockVersion = ref(0)
 const actionForm = reactive<Record<string, string | number | null>>({ code: '', name: '', contactName: '', contactPhone: '', partSn: '', partType: 'MOTOR', supplierId: null, batchNo: '', qcStatus: 'PASSED', customerId: null, agentId: null, modelId: null, warehouseId: null, orderQty: 1, plannedShipDate: '', remark: '', password: '', displayName: '', userType: 'WEB_OPERATOR', workstationId: null, roleCode: '', roleName: '', workstationCode: '', workstationName: '', workstationType: 'ASSEMBLY', configKey: '', configValue: '', lockQty: 1, expireTime: '', newPartSn: '', reason: '' })
 const partPhotoChange = ref<File | 'remove' | null>(null)
 const partHasPhoto = ref(false)
@@ -1005,6 +1010,8 @@ async function submitPasswordChange() {
 }
 
 function resetActionForm() {
+  actionLockSku.value = null
+  actionLockVersion.value++
   newOrderTransport.arrangement = null
   newOrderTransport.remark = ''
   orderSkuLines.value = []
@@ -1167,8 +1174,9 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
       }
       const customers = await axios.get('/api/master/customers', authConfig())
       masterOptions.customers = customers.data.data.filter((customer: {status: string}) => customer.status === 'ENABLED')
-      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), modelName: lock.modelName, customerRequirement: !lock.skuId && lock.lockRequestId ? lock.remark || '' : '', skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
-      hasBatchLockSelection.value = Boolean(lock.skuCode) && lock.lockRequestId != null
+      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), modelName: lock.modelName, customerRequirement: lock.customerRequirement || (!lock.skuId && lock.lockRequestId ? lock.remark || '' : ''), skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
+      boundLockSku.value = lock.customerSkuLock ? { ...lock, modelId: lock.productModelId, remainingQty: remaining, lockRequestId: null } : undefined
+      hasBatchLockSelection.value = !lock.customerSkuLock && Boolean(lock.skuCode) && lock.lockRequestId != null
       lockSourceOptions.value = []
       lockSourceChoice.value = undefined
       selectedLockSources.value = lock.skuCode && !hasBatchLockSelection.value
@@ -1427,8 +1435,12 @@ async function submitPrimaryAction() {
       actionMethod = editingId.value === null ? 'post' : 'put'
       payload = { code: actionForm.code, name: actionForm.name }
     } else if (actionKind.value === 'lock') {
+      if (!actionLockSku.value || Number(actionForm.lockQty) > actionLockSku.value.availableQty) {
+        ElMessage.warning(tr('请选择有足够可锁数量的 SKU'))
+        return
+      }
       endpoint = activeView.value === 'agent-locks' ? '/api/agent/inventory-locks' : '/api/inventory-locks'
-      payload = { ...(isAgentAccount.value ? {} : { agentId: Number(actionForm.agentId), expireTime: actionForm.expireTime || null }), productModelId: Number(actionForm.modelId), lockQty: Number(actionForm.lockQty), remark: actionForm.remark || null }
+      payload = { ...(isAgentAccount.value ? {} : { agentId: Number(actionForm.agentId), expireTime: actionForm.expireTime || null }), productModelId: Number(actionForm.modelId), skuId: actionLockSku.value.skuId, lockQty: Number(actionForm.lockQty), remark: actionForm.remark || null }
     } else if (actionKind.value === 'rework') {
       endpoint = '/api/rework'
       payload = { vehicleQrCode: actionForm.code, partType: actionForm.partType, newPartSn: actionForm.newPartSn, reason: actionForm.reason }
@@ -1640,7 +1652,8 @@ async function submitPrimaryAction() {
       <el-form v-else-if="actionKind === 'lock'" label-width="100px">
         <el-form-item v-if="!isAgentAccount" :label='tr("客户")'><el-select v-model="actionForm.agentId" filterable><el-option v-for="item in masterOptions.agents" :key="item.id" :label="`${item.name}（${item.code}）`" :value="item.id" /></el-select></el-form-item>
         <el-form-item :label='tr("车型")'><el-select v-model="actionForm.modelId" filterable><el-option v-for="item in masterOptions.models" :key="item.id" :label="`${item.name}（${item.code}）`" :value="item.id" /></el-select></el-form-item>
-        <el-form-item :label='tr("锁定数量")'><el-input-number v-model="actionForm.lockQty" :min="1" /></el-form-item>
+        <LockSkuPicker :key="actionLockVersion" v-model="actionLockSku" :model-id="Number(actionForm.modelId)" />
+        <el-form-item :label='tr("锁定数量")'><el-input-number v-model="actionForm.lockQty" :min="1" :max="actionLockSku?.availableQty || 1" /></el-form-item>
         <el-form-item v-if="!isAgentAccount" :label='tr("有效期")'><el-date-picker v-model="actionForm.expireTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item>
         <el-form-item :label='tr("备注")'><el-input v-model="actionForm.remark" type="textarea" /></el-form-item>
       </el-form>
@@ -1675,7 +1688,7 @@ async function submitPrimaryAction() {
       </div>
       <el-form v-if="canSelectLockSources || choosingModelSku || lockOrderForm.salesType === 'DOMESTIC'" label-width="100px">
         <el-form-item :label='tr("客户")'><el-select v-model="lockOrderForm.customerId" :disabled="lockOrderForm.fixedCustomer" filterable><el-option v-for="customer in masterOptions.customers" :key="customer.id" :value="customer.id" :label="`${customer.code} · ${customer.name}`" /></el-select></el-form-item>
-        <el-form-item v-if="choosingModelSku && lockOrderForm.customerRequirement" :label='tr("原单客户需求")'>
+        <el-form-item v-if="lockOrderForm.customerRequirement" :label='tr("原单客户需求")'>
           <span style="white-space: pre-wrap">{{ lockOrderForm.customerRequirement }}</span>
         </el-form-item>
         <el-form-item v-if="choosingModelSku" :label='tr("商品规格")'>
@@ -1690,7 +1703,7 @@ async function submitPrimaryAction() {
           </div>
         </el-form-item>
         <template v-if="canSelectLockSources">
-          <el-form-item v-if="!hasBatchLockSelection" :label='tr("锁定来源")'>
+          <el-form-item v-if="!hasBatchLockSelection && !boundLockSku" :label='tr("锁定来源")'>
             <el-select v-model="lockSourceChoice" filterable remote :remote-method="loadLockSourceOptions"
               :placeholder='tr("添加同一订单客户、同一所属客户的锁定")' @visible-change="$event && loadLockSourceOptions()" @change="addLockSource">
               <el-option v-for="source in lockSourceOptions" :key="source.id" :value="source.id"
@@ -1709,7 +1722,7 @@ async function submitPrimaryAction() {
                 <el-input-number v-else v-model="row.quantity" :aria-label="row.lockNo + ' ' + tr('本次转出')" :min="1" :max="row.remaining" :precision="0" size="small" />
               </template>
             </el-table-column>
-            <el-table-column v-if="!hasBatchLockSelection" width="65">
+            <el-table-column v-if="!hasBatchLockSelection && !boundLockSku" width="65">
               <template #default="{ $index }"><el-button link type="danger" @click="selectedLockSources.splice($index, 1)">{{ tr("移除") }}</el-button></template>
             </el-table-column>
           </el-table>

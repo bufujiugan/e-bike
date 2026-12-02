@@ -77,6 +77,22 @@
         ORDER BY created_at DESC, id DESC, kind
         LIMIT #{offset}, 20
     </select>
+    <!-- 先按账号过滤订单；销售订单还须核对关联 PI 的客户及代理归属。 -->
+    <select id="selectPublishedOrderPi" resultType="com.bike.server.pi.PiView">
+        <include refid="com.bike.server.pi.PiMapper.base"/>
+        JOIN bike_pi_series series ON series.current_pi_id = p.id
+        <if test="kind == 'ORDER'">
+            JOIN bike_pi_order_link link ON link.series_id = series.id
+            JOIN bike_sales_order sale ON sale.id = link.order_id AND sale.customer_id = p.customer_id
+                AND (sale.agent_id IS NULL OR sale.agent_id = p.agent_id)
+        </if>
+        WHERE p.status IN ('CONFIRMED', 'RELEASED')
+        <choose>
+            <when test="kind == 'ORDER'">AND sale.id = #{id}</when>
+            <when test="kind == 'PI'">AND series.id = #{id}</when>
+            <otherwise>AND 1 = 0</otherwise>
+        </choose>
+    </select>
     <select id="countOrders" resultType="long">
         SELECT
             (SELECT COUNT(*) FROM bike_sales_order document WHERE 1 = 1 <include refid="accountScope"/>

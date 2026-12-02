@@ -14,6 +14,11 @@ export type CustomerOrderDetail = {
   order: CustomerOrder
   logistics: { batchNo: string; carrier: string | null; trackingNo: string | null; status: string; shippedAt: string | null }[]
 }
+export type CustomerOrderProgress = {
+  order: CustomerOrder
+  fulfillment: { totalCount: number; currentStep: string | null; completedSteps: string[] } | null
+}
+export type LockSku = { skuId: number; skuCode: string; productName: string; specification: string; availableQty: number }
 export type CustomerInventory = { modelId: number; modelName: string; quantity: number; availableQty: number }
 export type CustomerLockReceipt = { lockNo: string; expireTime: string }
 export type PartPrice = {

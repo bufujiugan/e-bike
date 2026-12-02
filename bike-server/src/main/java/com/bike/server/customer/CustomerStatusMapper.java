@@ -11,6 +11,7 @@ public interface CustomerStatusMapper {
                                     @Param("userId") Long userId, @Param("kind") String kind,
                                     @Param("id") Long id, @Param("offset") long offset);
     long countOrders(@Param("customerId") Long customerId, @Param("agentId") Long agentId, @Param("userId") Long userId);
+    com.bike.server.pi.PiView selectPublishedOrderPi(@Param("kind") String kind, @Param("id") long id);
     int insertCancelledOrderDismissal(@Param("customerId") Long customerId, @Param("agentId") Long agentId,
                                       @Param("userId") long userId, @Param("kind") String kind, @Param("id") long id);
     boolean existsCancelledOrderDismissal(@Param("customerId") Long customerId, @Param("agentId") Long agentId,

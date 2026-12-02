@@ -16,6 +16,8 @@ public class SkuLockBatchService {
 
     // 写入前调用方须持有 ProductionGuard，避免并发转单或释放改动同批余额。
     public void requireWholeBatch(List<InventoryLockView> selected, Map<Long, Integer> quantities) {
+        // 客户实物锁的请求号只用于幂等，支持按余额分次转单。
+        if (!selected.isEmpty() && selected.stream().allMatch(InventoryLockView::isCustomerSkuLock)) return;
         Long batchId = selected.stream().map(InventoryLockView::getLockRequestId)
                 .filter(Objects::nonNull).findFirst().orElse(null);
         if (batchId == null) return;
@@ -33,7 +35,7 @@ public class SkuLockBatchService {
     }
 
     public void requireConvertibleBatch(InventoryLockView origin, List<InventoryLockView> available) {
-        if (origin.getLockRequestId() == null) return;
+        if (origin.isCustomerSkuLock() || origin.getLockRequestId() == null) return;
         var batch = batches.locks(origin.getLockRequestId());
         if (available.size() != batch.size() || batch.stream().anyMatch(lock ->
                 !"LOCKED".equals(lock.getStatus()) || lock.getConvertedQty() != 0 || lock.getReleasedQty() != 0)) {

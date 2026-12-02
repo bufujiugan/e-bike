@@ -34,6 +34,11 @@ public class CustomerStatusController {
         return ApiResponse.success(service.getOrder(kind, id));
     }
 
+    @GetMapping("/order-progress")
+    public ApiResponse<OrderProgress> orderProgress(@RequestParam String kind, @RequestParam @Positive long id) {
+        return ApiResponse.success(service.getOrderProgress(kind, id));
+    }
+
     @DeleteMapping("/order-status")
     public ApiResponse<Void> removeOrder(@RequestParam String kind, @RequestParam long id) {
         if (id <= 0) throw new BusinessException("INVALID_PARAMETER", "请求参数校验失败");
@@ -44,6 +49,11 @@ public class CustomerStatusController {
     @GetMapping("/inventory-status")
     public ApiResponse<PageResponse<Inventory>> inventory(@RequestParam(defaultValue = "1") long page) {
         return ApiResponse.success(service.listInventory(page));
+    }
+
+    @GetMapping("/inventory-lock-skus")
+    public ApiResponse<java.util.List<InventoryLockService.LockSkuOption>> lockSkus(@RequestParam @Positive long modelId) {
+        return ApiResponse.success(inventoryLocks.listLockableSkus(modelId));
     }
 
     @PostMapping("/inventory-locks")

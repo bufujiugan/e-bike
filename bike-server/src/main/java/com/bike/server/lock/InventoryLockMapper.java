@@ -11,6 +11,7 @@ public interface InventoryLockMapper {
     LocalDateTime selectDatabaseTime();
     CustomerLockRow selectCustomerLock(@Param("lockRequestId") long lockRequestId);
     InventoryLockView selectByNo(@Param("lockNo") String lockNo);
+    List<InventoryLockService.LockSkuOption> selectLockableSkus(@Param("modelId") long modelId);
     Integer lockModelForUpdate(@Param("modelId") long modelId);
     int countAuthorizedModel(@Param("agentId") long agentId,@Param("modelId") long modelId);
     Long lockAgentAccess(@Param("agentId") long agentId);

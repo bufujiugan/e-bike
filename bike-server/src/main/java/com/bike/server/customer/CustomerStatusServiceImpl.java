@@ -5,6 +5,7 @@ import com.bike.server.common.CurrentOperator;
 import com.bike.server.common.PageResponse;
 import com.bike.server.part.PartPricingMapper;
 import com.bike.server.part.PartPricingService;
+import com.bike.server.pi.PiWorkflowService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -21,12 +22,14 @@ public class CustomerStatusServiceImpl implements CustomerStatusService {
     private final CustomerPortalService customerPortal;
     private final CustomerStatusMapper mapper;
     private final PartPricingMapper parts;
+    private final PiWorkflowService piWorkflow;
 
     public CustomerStatusServiceImpl(CustomerPortalService customerPortal, CustomerStatusMapper mapper,
-                                     PartPricingMapper parts) {
+                                     PartPricingMapper parts, PiWorkflowService piWorkflow) {
         this.customerPortal = customerPortal;
         this.mapper = mapper;
         this.parts = parts;
+        this.piWorkflow = piWorkflow;
     }
 
     @Override
@@ -41,12 +44,26 @@ public class CustomerStatusServiceImpl implements CustomerStatusService {
 
     @Override
     public OrderDetail getOrder(String kind, long id) {
+        var order = requireVisibleOrder(kind, id);
+        var logistics = "ORDER".equals(kind) ? mapper.selectOrderLogistics(id) : mapper.selectSeriesLogistics(id);
+        return new OrderDetail(order, logistics);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public OrderProgress getOrderProgress(String kind, long id) {
+        var order = requireVisibleOrder(kind, id);
+        if ("CANCELLED".equals(order.status()) || "CLOSED".equals(order.status())) return new OrderProgress(order, null);
+        var pi = mapper.selectPublishedOrderPi(kind, id);
+        return new OrderProgress(order, pi == null ? null : piWorkflow.summarizeCustomerProgress(pi));
+    }
+
+    private OrderSummary requireVisibleOrder(String kind, long id) {
         var scope = requireScope("ORDER_READ");
         if (!"ORDER".equals(kind) && !"PI".equals(kind)) throw orderNotFound();
         var matches = mapper.selectOrders(scope.customerId(), scope.agentId(), CurrentOperator.id(), kind, id, 0);
         if (matches.isEmpty()) throw orderNotFound();
-        var logistics = "ORDER".equals(kind) ? mapper.selectOrderLogistics(id) : mapper.selectSeriesLogistics(id);
-        return new OrderDetail(customerStatus(matches.getFirst()), logistics);
+        return customerStatus(matches.getFirst());
     }
 
     @Override

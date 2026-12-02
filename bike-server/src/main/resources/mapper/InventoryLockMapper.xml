@@ -4,18 +4,34 @@
     <select id="selectDatabaseTime" resultType="java.time.LocalDateTime">SELECT NOW(3)</select>
     <select id="selectCustomerLock" resultType="com.bike.server.lock.InventoryLockMapper$CustomerLockRow">
         SELECT lock_no, CAST(UNIX_TIMESTAMP(expire_time) * 1000 AS SIGNED) expires_at_millis
-        FROM bike_inventory_lock WHERE lock_request_id=#{lockRequestId} AND scope_type='MODEL_LEGACY'
+        FROM bike_inventory_lock WHERE lock_request_id=#{lockRequestId} AND scope_type IN ('MODEL_LEGACY','CUSTOMER_SKU')
+    </select>
+    <select id="selectLockableSkus" resultType="com.bike.server.lock.InventoryLockService$LockSkuOption">
+        WITH physical AS (
+            SELECT pv.sku_id,COUNT(*) qty FROM bike_vehicle v JOIN bike_production_vehicle pv ON pv.vehicle_id=v.id
+            WHERE v.model_id=#{modelId} AND v.status=2 AND NOT <include refid="com.bike.server.stock.InventoryPolicyMapper.quarantined"/>
+            GROUP BY pv.sku_id
+        ), committed AS (
+            SELECT c.sku_id,SUM(c.qty) qty FROM (<include refid="com.bike.server.stock.InventoryPolicyMapper.skuCommitments"/>) c
+            WHERE c.model_id=#{modelId} GROUP BY c.sku_id
+        )
+        SELECT s.id sku_id,s.sku_code,s.product_name,s.specification,
+               LEAST(p.qty-COALESCE(c.qty,0), <include refid="com.bike.server.stock.InventoryPolicyMapper.modelAvailableQty"><property name="modelAlias" value="m"/></include>) available_qty
+        FROM bike_production_sku s JOIN bike_product_model m ON m.id=s.model_id
+        JOIN physical p ON p.sku_id=s.id LEFT JOIN committed c ON c.sku_id=s.id
+        WHERE s.model_id=#{modelId} AND s.enabled=1 AND m.enabled=1
+        HAVING available_qty&gt;0 ORDER BY s.sku_code,s.id
     </select>
     <select id="countAuthorizedModel" resultType="int">SELECT <include refid="com.bike.server.agent.AgentModelAccessMapper.authorized"/></select>
     <select id="lockAgentAccess" resultType="long">SELECT id FROM bike_agent WHERE id=#{agentId} AND status='ENABLED' FOR UPDATE</select>
     <select id="lockModelForUpdate" resultType="int">SELECT 1 FROM bike_product_model WHERE id=#{modelId} AND enabled=1 FOR UPDATE</select>
     <select id="selectPhysicalForUpdate" resultType="long">SELECT COUNT(*) FROM bike_vehicle v WHERE model_id=#{modelId} AND status=2 AND NOT <include refid="com.bike.server.stock.InventoryPolicyMapper.quarantined"/> FOR UPDATE</select>
     <select id="selectActiveLockedForUpdate" resultType="long">SELECT COALESCE(SUM(qty),0) FROM (<include refid="com.bike.server.stock.InventoryPolicyMapper.commitments"/>) c WHERE model_id=#{modelId}</select>
-    <insert id="insert">INSERT INTO bike_inventory_lock(lock_no,agent_id,product_model_id,lock_qty,expire_time,created_by,status,remark) SELECT #{lockNo},a.id,#{request.productModelId},#{request.lockQty},#{expireTime},COALESCE(#{createdBy},0),'LOCKED',#{request.remark} FROM bike_agent a WHERE a.id=#{request.agentId} AND a.status='ENABLED'</insert>
+    <insert id="insert">INSERT INTO bike_inventory_lock(lock_no,agent_id,product_model_id,scope_type,sku_id,lock_qty,expire_time,created_by,status,remark) SELECT #{lockNo},a.id,#{request.productModelId},'CUSTOMER_SKU',#{request.skuId},#{request.lockQty},#{expireTime},COALESCE(#{createdBy},0),'LOCKED',#{request.remark} FROM bike_agent a WHERE a.id=#{request.agentId} AND a.status='ENABLED'</insert>
     <insert id="insertCustomerLock">
-        INSERT INTO bike_inventory_lock(lock_no, customer_id, agent_id, product_model_id, lock_qty, expire_time,
+        INSERT INTO bike_inventory_lock(lock_no, customer_id, agent_id, product_model_id, scope_type, sku_id, lock_qty, expire_time,
                                         created_by, status, lock_request_id, remark)
-        VALUES(#{lockNo}, #{customerId}, #{agentId}, #{request.modelId}, #{request.quantity}, #{expireTime},
+        VALUES(#{lockNo}, #{customerId}, #{agentId}, #{request.modelId}, 'CUSTOMER_SKU', #{request.skuId}, #{request.quantity}, #{expireTime},
                #{operatorId}, 'LOCKED', #{lockRequestId}, #{request.customerRequirement})
     </insert>
     <insert id="insertDetail">INSERT INTO bike_inventory_lock_detail(lock_id,product_model_id,lock_qty) SELECT id,#{productModelId},#{lockQty} FROM bike_inventory_lock WHERE lock_no=#{lockNo}</insert>
@@ -23,8 +39,8 @@
     <select id="selectById" resultType="com.bike.server.lock.InventoryLockView"><include refid="selectBase"/> WHERE l.id=#{id}</select>
     <select id="selectConvertibleSources" resultType="com.bike.server.lock.InventoryLockView">
         <include refid="selectBase"/> JOIN bike_inventory_lock origin ON origin.id=#{id}
-            AND origin.customer_id=l.customer_id AND origin.agent_id &lt;=> l.agent_id
-        WHERE l.sku_id IS NOT NULL AND s.enabled=1 AND m.enabled=1
+            AND origin.customer_id &lt;=&gt; l.customer_id AND origin.agent_id &lt;=> l.agent_id
+        WHERE (origin.scope_type!='CUSTOMER_SKU' OR l.id=origin.id) AND (origin.customer_id IS NOT NULL OR l.id=origin.id) AND l.sku_id IS NOT NULL AND s.enabled=1 AND m.enabled=1
           AND (l.lock_request_id=origin.lock_request_id OR (l.lock_request_id IS NULL AND origin.lock_request_id IS NULL))
           AND l.status IN ('LOCKED','PARTIAL_CONVERTED') AND l.expire_time&gt;NOW(3)
           AND l.lock_qty&gt;l.converted_qty+l.released_qty

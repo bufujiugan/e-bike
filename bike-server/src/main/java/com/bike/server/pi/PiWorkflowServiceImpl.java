@@ -34,6 +34,15 @@ public class PiWorkflowServiceImpl implements PiWorkflowService {
         }
         return view(steps,updates(pi));
     }
+
+    @Override
+    public CustomerProgress summarizeCustomerProgress(PiView publishedPi) {
+        // 客户订单服务传入已校验归属的当前版本，只投影步骤名称，不返回内部凭证、备注和经办人。
+        var workflow = view(effectiveSteps(publishedPi, records(publishedPi)), List.of());
+        var completed = workflow.steps().stream().filter(step -> "COMPLETED".equals(step.status()))
+                .map(PiWorkflowStepView::name).toList();
+        return new CustomerProgress(workflow.totalCount(), workflow.nextStep(), completed);
+    }
     @Override @Transactional
     public PiWorkflowView complete(long piId,String code,PiWorkflowRequest request) {
         CurrentOperator.requireInternalWebAccess();

@@ -3,7 +3,7 @@
 <mapper namespace="com.bike.server.pi.PiSeriesMapper">
   <select id="seriesId" resultType="long">SELECT series_id FROM bike_pi WHERE id=#{piId}</select>
   <sql id="lockOptionsWhere">
-    l.scope_type='SKU' AND l.customer_id=#{customerId}
+    l.scope_type IN ('SKU','CUSTOMER_SKU') AND l.customer_id=#{customerId}
     <if test="!anyAgent">AND l.agent_id &lt;=&gt; #{agentId}</if>
     AND l.status IN ('LOCKED','PARTIAL_CONVERTED') AND l.expire_time&gt;NOW(3)
     AND l.lock_qty&gt;l.released_qty+l.converted_qty
@@ -12,7 +12,8 @@
   <select id="lockOptions" resultType="map">
     SELECT l.id,l.lock_no lockNo,l.sku_id skuId,s.sku_code skuCode,s.product_name productName,s.model_id modelId,
       l.lock_qty-l.released_qty-l.converted_qty remainingQty,l.expire_time expireTime,l.agent_id agentId,a.agent_name agentName,
-      l.lock_request_id lockRequestId
+      CASE WHEN l.scope_type='SKU' THEN l.lock_request_id END lockRequestId,
+      CASE WHEN l.scope_type='CUSTOMER_SKU' AND l.lock_request_id IS NOT NULL THEN l.remark END customerRequirement
     FROM bike_inventory_lock l JOIN bike_production_sku s ON s.id=l.sku_id LEFT JOIN bike_agent a ON a.id=l.agent_id
     WHERE <include refid="lockOptionsWhere"/> ORDER BY l.id LIMIT #{offset},20
   </select>
@@ -46,7 +47,7 @@
       COALESCE(SUM(CASE WHEN l.status IN ('CONVERTED','RELEASED','CANCELLED') OR l.lock_qty&lt;=l.released_qty+l.converted_qty THEN 1 ELSE 0 END),0) finishedCount,
       MAX(CASE WHEN l.lock_qty&gt;l.released_qty+l.converted_qty AND (l.status='EXPIRED'
         OR (l.status IN ('LOCKED','PARTIAL_CONVERTED') AND l.expire_time&lt;=NOW(3))) THEN l.expire_time END) lastExpiredAt
-    FROM bike_inventory_lock l WHERE l.scope_type='SKU' AND l.customer_id=#{customerId}
+    FROM bike_inventory_lock l WHERE l.scope_type IN ('SKU','CUSTOMER_SKU') AND l.customer_id=#{customerId}
   </select>
   <insert id="insertSeries">INSERT INTO bike_pi_series(pi_no,current_pi_id,next_revision)
     SELECT pi_no,id,revision+1 FROM bike_pi WHERE id=#{piId} AND series_id IS NULL</insert>

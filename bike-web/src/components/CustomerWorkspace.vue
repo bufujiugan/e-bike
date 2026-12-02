@@ -2,10 +2,12 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
+import LockSkuPicker from './LockSkuPicker.vue'
+import CustomerOrderProgress from './CustomerOrderProgress.vue'
 import { tr } from '../i18n/language'
 import { createUuid } from '../utils/uuid'
 import {
-  customerStatusError, type CustomerInventory, type CustomerLockReceipt, type CustomerOrder, type CustomerOrderDetail,
+  customerStatusError, type LockSku, type CustomerInventory, type CustomerLockReceipt, type CustomerOrder, type CustomerOrderDetail,
   type CustomerStatusView, type Page, type PartPrice,
 } from '../customer-status-api'
 
@@ -179,6 +181,8 @@ async function submit() {
   }
 }
 
+const selectedLockSku = ref<LockSku | null>(null)
+const lockSkuRefresh = ref(0)
 const lockTarget = ref<CustomerInventory | null>(null)
 const lockVisible = ref(false)
 const locking = ref(false)
@@ -187,7 +191,7 @@ const lockQuantity = ref<number | undefined>(1)
 const lockRequestId = ref('')
 const lockError = ref('')
 const lockReceipt = ref<CustomerLockReceipt | null>(null)
-const lockLimit = computed(() => inventory.value.find(row => row.modelId === lockTarget.value?.modelId)?.availableQty ?? 0)
+const lockLimit = computed(() => Math.min(selectedLockSku.value?.availableQty ?? 0, inventory.value.find(row => row.modelId === lockTarget.value?.modelId)?.availableQty ?? 0))
 const lockQuantityValid = computed(() =>
   lockQuantity.value !== undefined && Number.isInteger(lockQuantity.value) &&
   lockQuantity.value >= 1 && lockQuantity.value <= lockLimit.value,
@@ -195,6 +199,8 @@ const lockQuantityValid = computed(() =>
 
 function openInventoryLock(row: CustomerInventory) {
   if (!props.canLock || locking.value || row.availableQty <= 0) return
+  selectedLockSku.value = null
+  lockSkuRefresh.value++
   lockTarget.value = row
   lockRequirement.value = ''
   lockQuantity.value = 1
@@ -212,6 +218,7 @@ async function submitInventoryLock() {
     const { data } = await api.post<{ data: CustomerLockReceipt }>('/api/customer/inventory-locks', {
       requestId: lockRequestId.value,
       modelId: target.modelId,
+      skuId: selectedLockSku.value?.skuId,
       quantity: lockQuantity.value,
       customerRequirement: lockRequirement.value.trim() || null,
     })
@@ -222,6 +229,7 @@ async function submitInventoryLock() {
   } catch (cause) {
     lockError.value = customerStatusError(cause, '库存锁定失败，请重试')
     if (props.view === 'customer-inventory' && api.isAxiosError(cause) && cause.response?.data?.code === 'INVENTORY_NOT_ENOUGH') {
+      lockSkuRefresh.value++
       await load()
     }
   } finally {
@@ -267,7 +275,7 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
         lockNo: lockReceipt.lockNo,
         expireTime: new Date(lockReceipt.expireTime).toLocaleString(),
       })" />
-    <el-table v-if="view === 'customer-orders'" :data="orders" v-loading="loading" :empty-text="tr('暂无订单')">
+    <el-table v-if="view === 'customer-orders'" :data="orders" :row-key="(row: CustomerOrder) => row.kind + '-' + row.id" v-loading="loading" :empty-text="tr('暂无订单')">
       <el-table-column prop="orderNo" :label="tr('订单编号')" min-width="145">
         <template #default="{ row }"><el-button link type="primary" @click="showDetail(row)">{{ row.orderNo }}</el-button></template>
       </el-table-column>
@@ -276,11 +284,17 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
       <el-table-column :label="tr('当前状态')" min-width="108">
         <template #default="{ row }"><el-tag :type="statuses[row.status]?.tone ?? 'info'">{{ tr(statuses[row.status]?.label ?? '待确认') }}</el-tag></template>
       </el-table-column>
-      <el-table-column :label="tr('操作')" width="90">
+      <el-table-column v-if="orders.some(order => order.status === 'CANCELLED')" :label="tr('操作')" width="90">
         <template #default="{ row }">
           <el-button v-if="row.status === 'CANCELLED'" link type="danger"
             :loading="isSameOrder(removingOrder, row)" :disabled="removingOrder !== null"
             @click="removeOrder(row)">{{ tr('删除') }}</el-button>
+        </template>
+      </el-table-column>
+      <el-table-column type="expand" fixed="right" width="118" class-name="order-progress-toggle" :label="tr('订单进度')">
+        <template #expand="{ expanded }">{{ tr(expanded ? '收起进度' : '查看进度') }}</template>
+        <template #default="{ row }">
+          <CustomerOrderProgress :order="row" :status-label="status => statuses[status]?.label ?? status" />
         </template>
       </el-table-column>
     </el-table>
@@ -316,8 +330,9 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
           <div><dt>{{ tr('车型') }}</dt><dd>{{ lockTarget.modelName }}</dd></div>
           <div><dt>{{ tr('可锁数量') }}</dt><dd>{{ lockLimit }} {{ tr('台') }}</dd></div>
         </dl>
+        <LockSkuPicker :key="lockSkuRefresh" v-model="selectedLockSku" :model-id="lockTarget.modelId" :disabled="locking" />
         <el-form-item :label="tr('锁定数量')" required
-          :error="!lockQuantityValid && !lockError ? tr('请输入 1 到 {quantity} 之间的整数', { quantity: lockLimit }) : ''">
+          :error="selectedLockSku && !lockQuantityValid && !lockError ? tr('请输入 1 到 {quantity} 之间的整数', { quantity: lockLimit }) : ''">
           <el-input-number v-model="lockQuantity" :min="1" :max="Math.max(1, lockLimit)" :step="1"
             :disabled="locking || lockLimit === 0" />
         </el-form-item>
@@ -387,6 +402,9 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
 .customer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; }
 .customer-search { display: flex; gap: 8px; max-width: 420px; }
 .customer-detail { min-height: 72px; }
+:deep(.order-progress-toggle .el-table__expand-icon) {
+  width: 100%; min-height: 44px; color: var(--el-color-primary); white-space: nowrap; font: inherit;
+}
 .lock-availability { display: block; color: var(--el-text-color-regular); }
 .lock-action { min-height: 44px; white-space: normal; }
 .lock-hint { margin: 0 0 16px; }

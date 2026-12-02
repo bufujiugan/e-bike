@@ -183,7 +183,7 @@ public class ModuleServiceImpl implements ModuleService {
         definitions.put("logs", definition("关键业务操作审计记录", List.of("时间", "操作", "业务对象", "操作人", "业务类型", "备注", "创建时间", "修改时间"), "导出操作日志"));
         definitions.put("customs", definition("已出库整车报关数据导出", List.of("聚合码", "车型", "车架 SN", "客户", "订单号", "出库时间", "报关状态", "创建时间", "修改时间"), "导出报关数据"));
         definitions.put("locations", definition("仓库库位、启用状态和库存承载位置", List.of("仓库", "仓库编码", "库位", "库位编码", "状态", "创建时间", "修改时间"), "新增库位"));
-        definitions.put("inventory-locks", definition("客户按车型和数量锁定的库存", List.of("锁定单号", "客户", "车型", "锁定数量", "已释放", "已转订单", "到期时间", "状态", "创建时间", "修改时间"), "创建库存锁定"));
+        definitions.put("inventory-locks", definition("客户锁定的 SKU、数量及到期时间", List.of("锁定单号", "客户", "车型", "锁定数量", "已释放", "已转订单", "到期时间", "状态", "创建时间", "修改时间"), "创建库存锁定"));
         definitions.put("rework", definition("返工原因、换件记录和操作历史", List.of("返工单号", "聚合码", "车架码", "返工原因", "状态", "操作人", "操作时间", "创建时间", "修改时间"), "创建返工记录"));
         definitions.put("operation-logs", definitions.get("logs"));
         definitions.put("config", definition("扫码、锁库和系统运行参数", List.of("配置键", "配置值", "说明", "创建时间", "修改时间"), "刷新配置"));
@@ -198,7 +198,7 @@ public class ModuleServiceImpl implements ModuleService {
                 case "warehouses" -> List.of("仓库 ID", "库位 ID");
                 case "locations" -> List.of("ID", "仓库 ID");
                 case "orders" -> List.of("ID", "订单明细 ID", "运输安排");
-                case "inventory-locks" -> List.of("ID", "SKU");
+                case "inventory-locks", "agent-locks" -> List.of("ID", "SKU");
                 default -> List.of("ID");
             };
             List<String> columns = new java.util.ArrayList<>(definition.columns());

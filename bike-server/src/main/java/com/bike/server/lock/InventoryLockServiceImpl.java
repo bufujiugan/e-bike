@@ -27,6 +27,7 @@ public class InventoryLockServiceImpl implements InventoryLockService {
     private final InventoryLockMapper mapper;
     @Autowired private com.bike.server.production.ProductionGuard guard;
     @Autowired private CustomerPortalService customerPortal;
+    @Autowired private com.bike.server.stock.SkuInventoryMapper skuInventory;
     @Autowired private SkuLockMapper lockRequests;
     private final com.bike.server.system.SystemConfigMapper configMapper;
     @Autowired
@@ -59,12 +60,13 @@ public class InventoryLockServiceImpl implements InventoryLockService {
         if (agentId == null || agentId <= 0) throw new BusinessException("AGENT_REQUIRED", "请选择所属客户");
         if (guard != null) guard.lock();
         requireModelStock(request.productModelId(), request.lockQty(), isAgent ? agentId : null);
+        requireSkuStock(request.productModelId(), request.skuId(), request.lockQty());
         LocalDateTime now = mapper.selectDatabaseTime();
         LocalDateTime expireTime = isAgent || request.expireTime() == null
                 ? now.plusHours(defaultLockHours()) : request.expireTime();
         if (!expireTime.isAfter(now)) throw new BusinessException("INVALID_PARAMETER", "锁定有效期必须晚于当前时间");
         var scopedRequest = new InventoryLockCreateRequest(agentId, request.productModelId(), request.lockQty(),
-                expireTime, request.remark());
+                expireTime, request.remark(), request.skuId());
         String lockNo = newLockNo();
         Long operatorId = CurrentOperator.id();
         if (mapper.insert(lockNo, scopedRequest, expireTime, operatorId) != 1
@@ -100,6 +102,7 @@ public class InventoryLockServiceImpl implements InventoryLockService {
         }
 
         requireModelStock(request.modelId(), request.quantity(), agentId);
+        requireSkuStock(request.modelId(), request.skuId(), request.quantity());
         LocalDateTime expireTime = mapper.selectDatabaseTime().plusHours(defaultLockHours());
         if (lockRequests.insertRequest(operatorId, requestId, hash) != 1) throw lockCreationFailed();
         long lockRequestId = lockRequests.request(operatorId, requestId).id();
@@ -110,6 +113,29 @@ public class InventoryLockServiceImpl implements InventoryLockService {
             throw lockCreationFailed();
         }
         return customerReceipt(lockRequestId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<LockSkuOption> listLockableSkus(long modelId) {
+        CurrentOperator.requireWebAccess();
+        if (CurrentOperator.hasRole("WEB_CUSTOMER")) {
+            customerPortal.getCompany();
+        } else {
+            CurrentOperator.requirePermission("AGENT_LOCK_WRITE");
+            if (CurrentOperator.hasRole("WEB_AGENT") && mapper.countAuthorizedModel(requireAgent(), modelId) == 0)
+                throw new BusinessException("MODEL_NOT_AUTHORIZED", "当前客户无权使用该车型");
+        }
+        return mapper.selectLockableSkus(modelId);
+    }
+
+    private void requireSkuStock(long modelId, Long skuId, int quantity) {
+        if (skuId == null || skuId <= 0)
+            throw new BusinessException("LOCK_SKU_REQUIRED", "请选择锁定的 SKU");
+        if (!Long.valueOf(modelId).equals(skuInventory.lockSkuModel(skuId)))
+            throw new BusinessException("LOCK_SKU_MISMATCH", "请选择该车型下已启用的 SKU");
+        if (skuInventory.snapshot(skuId, 0).availableForOrder() < quantity)
+            throw new BusinessException("INVENTORY_NOT_ENOUGH", "所选 SKU 的可锁数量不足");
     }
 
     private void requireModelStock(long modelId, int quantity, Long agentId) {
@@ -150,6 +176,7 @@ public class InventoryLockServiceImpl implements InventoryLockService {
 
     private static String customerRequestHash(Long customerId, Long agentId, CustomerLockRequest request) {
         String payload = "CUSTOMER_MODEL:" + customerId + ":" + agentId + ":" + request.modelId() + ":" + request.quantity();
+        if (request.skuId() != null) payload = "SKU:" + request.skuId() + ":" + payload;
         // 无需求说明时保留旧请求的摘要，历史客户端重试可取回原锁定。
         if (request.customerRequirement() != null) payload += ":" + request.customerRequirement();
         try {
