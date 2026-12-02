@@ -97,6 +97,11 @@
             </if>
             <if test="agentId != null">AND p.agent_id=#{agentId} AND p.status IN ('CONFIRMED','RELEASED')</if>
             <if test="_parameter.containsKey('filters')">
+                <if test="filters.linkedOrderId != null">
+                    AND (p.source_order_id=#{filters.linkedOrderId} OR EXISTS(
+                        SELECT 1 FROM bike_pi_order_link link
+                        WHERE link.series_id=p.series_id AND link.order_id=#{filters.linkedOrderId}))
+                </if>
                 <if test="filters.createdFrom != null">
                     AND p.created_at &gt;= #{filters.createdFrom} AND p.created_at &lt; #{filters.createdBefore}
                 </if>

@@ -97,6 +97,7 @@ export type PiCreate = {
 export type PiPaymentCreate = { requestId: string; amount: string; currencyCode: string; receivedAt?: string | null; remark?: string; paymentMethod?: string; paymentMethodNote?: string }
 export type PiLogisticsCreate = { batchNo: string; carrier?: string; trackingNo?: string; status: string; remark?: string; stockOutBatchId?: number | null; requestId: string; expectedRevision?: number }
 export type PiListQuery = {
+  linkedOrderId?: number
   keyword?: string
   status?: string
   warehouseId?: number

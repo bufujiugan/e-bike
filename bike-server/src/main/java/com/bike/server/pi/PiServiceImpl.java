@@ -147,7 +147,7 @@ public class PiServiceImpl implements PiService {
         boolean daily = Boolean.TRUE.equals(filters.dailyFollowUp());
         return new PiListCriteria(monthStart(month), month == null ? null : monthStart(month.plusMonths(1)),
                 statuses, paymentStatuses, daily ? monthStart(referenceMonth) : null,
-                daily ? monthStart(referenceMonth.plusMonths(1)) : null, filters.fulfillmentCompleted());
+                daily ? monthStart(referenceMonth.plusMonths(1)) : null, filters.fulfillmentCompleted(), filters.linkedOrderId());
     }
 
     private static List<String> parseStatuses(String value, Set<String> allowed, String error) {

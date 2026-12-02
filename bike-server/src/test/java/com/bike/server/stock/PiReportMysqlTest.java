@@ -25,6 +25,42 @@ class PiReportMysqlTest {
     static void finance(){CustomerScopeMysqlTest.login(1,"WEB_OPERATOR","PERM_PI_READ","PERM_PI_EXPORT","PERM_PI_PAYMENT_CONFIRM");}
     static long number(Map<String,Object> row,String name){return ((Number)row.get(name)).longValue();}
 
+    @Test void linkedOrderSeparatesVoidedRevisionFromActivePiAndExportsOnlyMatchingRows() throws Exception {
+        try (var t = new CustomerScopeMysqlTest.Fixture()) {
+            var f = t.f;
+            var workflowSchema = new org.springframework.core.io.ClassPathResource("db/migration/V51__pi_workflow_steps.sql");
+            for (String statement : workflowSchema.getContentAsString(java.nio.charset.StandardCharsets.UTF_8).split(";")) {
+                if (!statement.isBlank()) f.jdbc.execute(statement.replace("bike_", f.prefix));
+            }
+            f.tables.add("pi_workflow_step");
+            var current = PiPaymentCorrectionMysqlTest.paid(f);
+            long orderId = current.getFulfillment().getFirst().orderId();
+            var revision = PiRevisionLifecycleMysqlTest.revisions(f);
+            var draft = f.tx(() -> revision.create(current.getId(), PiRevisionLifecycleMysqlTest.request("voided-order-list")));
+            f.tx(() -> f.pis.cancel(draft.getId(), new PiCancelRequest("取消本次修订")));
+            t.as(1, () -> f.pis.create(CustomerScopeMysqlTest.request(1)));
+            var active = new PiListFilters(null, null, null, null, false, orderId);
+            var linked = new PiListFilters(null, null, null, null, null, orderId);
+            var month = java.time.YearMonth.of(2026, 12);
+            var ongoing = t.as(1, () -> f.pis.search(null, null, null, null, null, active, month, 1, 1));
+            assertThat(ongoing.total()).isOne();
+            assertThat(ongoing.records()).extracting(PiView::getId).containsExactly(current.getId());
+            var voided = t.as(1, () -> f.pis.search(null, "CANCELLED", null, null, null, linked, month, 1, 20));
+            assertThat(voided.records()).extracting(PiView::getId).containsExactly(draft.getId());
+            assertThat(t.as(2, () -> f.pis.search(null, "CANCELLED", null, null, null, linked, month, 1, 20)).total()).isZero();
+            finance();
+            var reports = service(t);
+            assertThat(count(reports, "AWAITING_SHIPMENT")).isOne();
+            var bytes = f.transaction.execute(tx -> reports.export(null, "CANCELLED", null, null, null, linked));
+            try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+                var sheet = book.getSheetAt(0);
+                assertThat(sheet.getLastRowNum()).isOne();
+                assertThat(sheet.getRow(1).getCell(1).getNumericCellValue()).isEqualTo(draft.getRevision());
+                assertThat(sheet.getRow(1).getCell(7).getStringCellValue()).isEqualTo("CANCELLED");
+            }
+        }
+    }
+
     @Test void queuesFollowPublishedRevisionReceiptsAndActualShippingWithoutDoubleCounting()throws Exception {
         try(var t=new CustomerScopeMysqlTest.Fixture()) {
             var f=t.f;var reports=service(t);var original=PiPaymentCorrectionMysqlTest.paid(f);

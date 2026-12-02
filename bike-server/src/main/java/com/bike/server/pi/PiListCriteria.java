@@ -5,4 +5,4 @@ import java.util.List;
 
 public record PiListCriteria(LocalDateTime createdFrom, LocalDateTime createdBefore,
         List<String> statuses, List<String> paymentStatuses, LocalDateTime dailyMonthStart,
-        LocalDateTime dailyNextMonthStart, Boolean fulfillmentCompleted) {}
+        LocalDateTime dailyNextMonthStart, Boolean fulfillmentCompleted, Long linkedOrderId) {}

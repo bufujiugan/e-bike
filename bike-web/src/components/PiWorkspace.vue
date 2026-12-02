@@ -32,7 +32,7 @@ import '../styles/pi-draft.css'
 import { salesScenarioDefaults, salesScenarioFilters, matchesSalesScenario, salesChannelLayoutName, type PiSalesScenario } from '../pi-sales-scenario'
 import { clearSalesIntent, salesTypeLabel, type SalesIntent } from '../sales-routing'
 
-const props = withDefaults(defineProps<{ context: (PermissionContext & { userType?: string; username?: string }) | null; initialKeyword?: string; europe?: boolean; salesScenario?: PiSalesScenario; allowCreate?: boolean; intent?: SalesIntent | null; genericEntry?: boolean; requestedDetailId?: number | null }>(), { allowCreate: true, intent: null, genericEntry: false })
+const props = withDefaults(defineProps<{ context: (PermissionContext & { userType?: string; username?: string }) | null; initialKeyword?: string; linkedOrderId?: number; cancelledOnly?: boolean; europe?: boolean; salesScenario?: PiSalesScenario; allowCreate?: boolean; intent?: SalesIntent | null; genericEntry?: boolean; requestedDetailId?: number | null }>(), { allowCreate: true, intent: null, genericEntry: false })
 const scenario = computed(() => props.salesScenario ? salesScenarioDefaults(props.salesScenario) : undefined)
 const emit = defineEmits<{ navigate: [view: string]; detailRequested: [] }>()
 const isAgent = computed(() => hasRole(props.context, 'WEB_AGENT') || props.context?.userType === 'AGENT')
@@ -199,6 +199,8 @@ const showFinance = computed(() => allowed('PI_FINANCE_READ') || canPay.value ||
 const rows = ref<PiView[]>([]), total = ref(0), page = ref(1), pageSize = ref(20)
 const keyword = ref(props.initialKeyword ?? ''), status = ref(''), busy = ref(false), loadError = ref('')
 const hasCombinedFilters = computed(() => props.genericEntry && internal.value && !props.europe && !props.salesScenario)
+const orderPiGroup = ref<'active' | 'completed' | 'cancelled' | 'superseded'>('active')
+const dedicatedList = computed(() => Boolean(props.linkedOrderId || props.cancelledOnly))
 const appliedKeyword = ref(keyword.value.trim())
 const listScope = ref<'daily' | 'custom'>(appliedKeyword.value ? 'custom' : 'daily')
 const monthShortcut = ref('')
@@ -767,6 +769,12 @@ function listQuery(): PiListQuery {
     ...salesScenarioFilters(props.salesScenario),
     warehouseId: props.europe ? europeWarehouseId.value : undefined,
   }
+  if (dedicatedList.value) {
+    const query = { linkedOrderId: props.linkedOrderId, keyword: appliedKeyword.value || undefined }
+    if (props.cancelledOnly || orderPiGroup.value === 'cancelled') return { ...query, status: 'CANCELLED' }
+    if (orderPiGroup.value === 'superseded') return { ...query, status: 'SUPERSEDED' }
+    return { ...query, fulfillmentCompleted: orderPiGroup.value === 'completed' }
+  }
   if (!hasCombinedFilters.value) {
     return { ...scope, keyword: keyword.value.trim() || undefined, status: status.value || undefined }
   }
@@ -794,7 +802,15 @@ function search() {
   page.value = 1
   void load()
 }
+function selectOrderPiGroup(group: typeof orderPiGroup.value) {
+  orderPiGroup.value = group
+  page.value = 1
+  rows.value = []
+  total.value = 0
+  void load()
+}
 function resetList() {
+  orderPiGroup.value = 'active'
   keyword.value = ''
   status.value = ''
   listScope.value = 'daily'
@@ -1320,7 +1336,8 @@ onBeforeUnmount(() => {
   <section class="pi-workspace">
     <el-empty v-if="!canRead" :description='tr("当前账号没有 PI 查看权限")' />
     <template v-else>
-      <div class="pi-heading"><div><h2>{{ tr(scenario?.title) || (europe ? tr('正常 PI 销售') : isAgent ? tr('我的 PI 单据') : tr('PI 与销售履约')) }}</h2><p>{{ europe ? tr('按实际出货仓办理 PI；新单默认简化办理，客户收款与付 Totem 分别登记。') : isAgent ? tr('查看已发布的单据、商品和物流进度。') : tr('维护商品与交易条款，跟进收款、放行和物流。') }}</p></div></div>
+      <h2 v-if="cancelledOnly">{{ tr('已作废 PI') }}</h2>
+      <div v-else-if="!linkedOrderId" class="pi-heading"><div><h2>{{ tr(scenario?.title) || (europe ? tr('正常 PI 销售') : isAgent ? tr('我的 PI 单据') : tr('PI 与销售履约')) }}</h2><p>{{ europe ? tr('按实际出货仓办理 PI；新单默认简化办理，客户收款与付 Totem 分别登记。') : isAgent ? tr('查看已发布的单据、商品和物流进度。') : tr('维护商品与交易条款，跟进收款、放行和物流。') }}</p></div></div>
       <el-alert v-if="genericEntry && internal" :title='tr("此处用于查询和办理已有 PI。新建 PI 请按销售类型进入：外销到「销售订单 → 外销」（260728英国builtPI 模板），欧洲到「欧洲销售与交付 → 正常 PI 销售」（France_1104_PI 模板）；内销办理购销合同。")' type="warning" :closable="false" />
       <el-alert v-if="scenario" :title="salesScenario === 'CHINA_EXPORT' ? tr('国内外销使用 PI 流程，固定采用 260728英国builtPI 模板；请核对本单收款与交付约定。') : tr('欧洲内销、外销均使用 PI 流程，固定采用 France_1104_PI 模板；出货仓、税费和银行资料按本单约定填写。')" type="info" :closable="false" />
       <section v-if="europe" class="europe-order-scope" :aria-label='tr("欧洲订单出货仓")'>
@@ -1333,7 +1350,13 @@ onBeforeUnmount(() => {
         <el-alert v-if="europePreferenceError" :title="tr(europePreferenceError)" type="warning" :closable="false" />
         <el-alert v-if="europeWarehouse && !canCreateInScope" :title='tr("该仓库已停用，仅可查看历史订单；新建 PI 请选用启用仓库。")' type="warning" :closable="false" />
       </section>
-      <PiBusinessDashboard v-if="internal && !europe && !salesScenario" :refresh="reportRefresh" @open-pi="id => openDetail({ id })" />
+      <PiBusinessDashboard v-if="internal && !europe && !salesScenario && !cancelledOnly" :refresh="reportRefresh" @open-pi="id => openDetail({ id })" />
+      <div v-if="linkedOrderId" class="pi-filter-choices" role="group" :aria-label="tr('已关联 PI')">
+        <button type="button" :aria-pressed="orderPiGroup === 'active'" @click="selectOrderPiGroup('active')">{{ tr('正在进行') }}</button>
+        <button type="button" :aria-pressed="orderPiGroup === 'completed'" @click="selectOrderPiGroup('completed')">{{ tr('已完成') }}</button>
+        <button v-if="!isAgent" type="button" :aria-pressed="orderPiGroup === 'cancelled'" @click="selectOrderPiGroup('cancelled')">{{ tr('已作废') }}</button>
+        <button v-if="!isAgent" type="button" :aria-pressed="orderPiGroup === 'superseded'" @click="selectOrderPiGroup('superseded')">{{ tr('历史版本') }}</button>
+      </div>
       <section v-if="hasCombinedFilters" class="pi-list-facets" :aria-label="tr('PI 列表筛选')">
         <div class="pi-filter-row" role="group" :aria-label="tr('列表范围')">
           <span class="pi-filter-label" aria-hidden="true">{{ tr('列表范围') }}</span>
@@ -1383,15 +1406,15 @@ onBeforeUnmount(() => {
       <form class="pi-filters list-toolbar" @submit.prevent="search">
         <el-input v-model="keyword" :aria-label="tr('搜索PI、客户、SKU、订单、出库单或物流单号')"
           :placeholder="tr('PI / 客户 / SKU / 订单 / 出库单 / 物流单号')" clearable />
-        <el-select v-if="!hasCombinedFilters" v-model="status" :aria-label="tr('PI 状态')" clearable :placeholder="tr('全部状态')">
+        <el-select v-if="!hasCombinedFilters && !dedicatedList" v-model="status" :aria-label="tr('PI 状态')" clearable :placeholder="tr('全部状态')">
           <el-option v-for="state in states" :key="state" :value="state" :label="tr(stateNames[state])" />
         </el-select>
         <el-button native-type="submit" type="primary" :loading="busy" :disabled="!europeScopeReady">{{ tr('查询') }}</el-button>
         <el-button @click="resetList">{{ tr('重置') }}</el-button>
         <el-button v-if="canExport" :loading="exportBusy" :disabled="!europeScopeReady || (hasCombinedFilters && busy)"
           @click="exportList">{{ tr('导出当前查询全部 PI') }}</el-button>
-        <el-button v-if="internal" @click="openProfiles">{{ tr('履约配置') }}</el-button>
-        <el-button v-if="canManageTemplates" @click="openTemplates()">{{ tr('模板与银行资料') }}</el-button>
+        <el-button v-if="internal && !cancelledOnly" @click="openProfiles">{{ tr('履约配置') }}</el-button>
+        <el-button v-if="canManageTemplates && !cancelledOnly" @click="openTemplates()">{{ tr('模板与银行资料') }}</el-button>
         <el-button v-if="canWrite && canManageReservation && allowCreate !== false" :disabled="!canCreateInScope"
           @click="openConversion">{{ tr('从 SKU 锁定生成 PI') }}</el-button>
         <el-button v-if="canWrite && allowCreate !== false" type="primary" :disabled="!canCreateInScope"
@@ -1399,7 +1422,7 @@ onBeforeUnmount(() => {
       </form>
 <el-alert v-if="internal && profilesError" :title="tr(profilesError)" type="error" :closable="false"><el-button text @click="loadProfiles">{{ tr("重试加载履约配置") }}</el-button></el-alert>
       <el-alert v-if="canWrite && localDraftError" :title="tr(localDraftError)" type="error" :closable="false"><el-button text @click="refreshLocalDrafts">{{ tr("重新读取") }}</el-button></el-alert>
-      <section v-if="canWrite && localDrafts.length" class="pi-local-drafts" :aria-label='tr("本机草稿")'>
+      <section v-if="canWrite && !dedicatedList && localDrafts.length" class="pi-local-drafts" :aria-label='tr("本机草稿")'>
         <div class="pi-local-drafts-heading"><strong>{{ trInline("待继续填写的本机草稿（") }}{{ localDrafts.length }}）</strong><span>{{ tr("仅当前浏览器、当前账号可恢复；清理浏览器数据会删除草稿。") }}</span></div>
         <article v-for="saved in localDrafts" :key="saved.id">
           <div><strong>{{ saved.content.options.customers[0]?.name || tr('未选择客户') }}</strong><p>{{ saved.content.editingId ? tr('编辑 PI #') + saved.content.editingId : saved.content.fromLocks ? tr('从 SKU 锁定生成 PI') : tr('新建 PI') }} {{ trInline("· 第") }} {{ saved.content.step + 1 }} {{ trInline("步 ·") }} {{ new Date(saved.savedAt).toLocaleString() }}</p></div>
@@ -1407,7 +1430,7 @@ onBeforeUnmount(() => {
         </article>
       </section>
       <el-alert v-if="loadError" :title="tr(loadError)" type="error" show-icon :closable="false" />
-      <el-table v-loading="busy" :data="rows" :empty-text="europe && !europeScopeReady ? tr('请先选择捷克出货仓') : tr('没有符合条件的 PI')" row-key="id" max-height="calc(100vh - 220px)" scrollbar-always-on>
+      <el-table v-loading="busy" :data="rows" :empty-text="europe && !europeScopeReady ? tr('请先选择捷克出货仓') : linkedOrderId && orderPiGroup === 'active' && !appliedKeyword ? tr('当前订单没有进行中的 PI') : tr('没有符合条件的 PI')" row-key="id" max-height="calc(100vh - 220px)" scrollbar-always-on>
       <RecordIdColumn />
         <el-table-column prop="piNo" :label='tr("PI 编号")' min-width="200"><template #default="scope"><el-button link type="primary" @click="openDetail(scope.row)">{{ scope.row.piNo }}</el-button></template></el-table-column>
         <el-table-column prop="revision" :label='tr("版本")' width="70" /><el-table-column prop="customerName" :label='tr("客户")' min-width="150" />

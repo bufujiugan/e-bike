@@ -191,7 +191,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         </section>
         <div v-if="hasLinkedPi && hasPermission(context, 'PI_READ')" class="journey-actions"><el-button @click="showPi = !showPi">{{ showPi ? tr('收起已关联 PI') : tr('查看已关联 PI 与履约') }}</el-button></div>
         <p v-if="['CONFIRMED','PARTIAL_SHIPPED'].includes(order.status)">{{ trInline("PDA：进入「出库」，选择客户「") }}{{ order.customerName }}{{ trInline("」，搜索订单「") }}{{ order.orderNo }}{{ trInline("」，核对后扫描整车总码。") }}<template v-if="hasLinkedPi">{{ tr("已关联 PI 的订单仍需完成原 PI 的确认、到账登记与发货放行。") }}</template></p>
-        <PiWorkspace v-if="showPi && hasLinkedPi" :context="context" :initial-keyword="order.orderNo" :allow-create="false" />
+        <PiWorkspace v-if="showPi && hasLinkedPi" :context="context" :linked-order-id="order.id" :allow-create="false" />
         <el-descriptions :title='tr("订单与来源")' :column="1" border>
           <el-descriptions-item :label='tr("销售类型")'>{{ tr(salesTypeLabel(salesType)) }}<template v-if="salesType && !order.selectedSalesType"> {{ tr("（按已关联单据归类）") }}</template></el-descriptions-item>
           <el-descriptions-item v-if="internal" :label='tr("购销合同方")'>{{ order.purchaseContractParty === 'YINSANHUAN' ? tr('银三环') : order.purchaseContractParty || tr('未登记') }}</el-descriptions-item>

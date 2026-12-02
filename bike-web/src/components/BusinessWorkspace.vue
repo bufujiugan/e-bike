@@ -13,7 +13,7 @@ import MascotCompanion from './common/MascotCompanion.vue'
 
 const props = defineProps<{ context: PermissionContext | null; username: string; refreshKey: number; customerLinks?: NavItem[] }>()
 const emit = defineEmits<{ navigate: [key: string]; guide: []; convert: [lockNo: string]; order: [orderNo: string] }>()
-const stepIcons: Record<string, string> = { tasks: 'tasks', skus: 'inventory', prints: 'printer', inventory: 'network', 'in-progress': 'clock', completed: 'check' }
+const stepIcons: Record<string, string> = { tasks: 'tasks', skus: 'inventory', prints: 'printer', inventory: 'network', 'in-progress': 'clock', completed: 'check', cancelled: 'orders' }
 const areaWatermarks: Record<string, string> = { production: 'chart', sales: 'truck', warehouse: 'home' }
 type SkuContext = { id:number; skuCode:string; modelId:number }
 function readSkuContext(): SkuContext | undefined {
@@ -24,6 +24,8 @@ function readSkuContext(): SkuContext | undefined {
 const selectedSku = ref<SkuContext | undefined>(readSkuContext())
 const internal = computed(() => !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR'))
 const productionRead = computed(() => !hasRole(props.context, 'WEB_AGENT') && hasAnyPermission(props.context,['ASSEMBLY_OPERATE','REWORK_OPERATE','VEHICLE_READ','PRODUCTION_MANAGE','STOCK_IN_OPERATE','STOCK_OUT_OPERATE']))
+const canReadCancelledPis = computed(() => internal.value && hasPermission(props.context, 'PI_READ'))
+const cancelledSection = ref('orders')
 const steps = computed(() => [
   { key:'skus', title:'商品准备', detail:'规格与标签', allowed:productionRead.value },
   { key:'tasks', title:'生产单', detail:'建单 · 扫码 · 打印 · 入库', allowed:productionRead.value },
@@ -31,6 +33,7 @@ const steps = computed(() => [
   { key:'inventory', title:'库存与锁定', detail:'核对库存 · 为客户锁定', allowed:!hasRole(props.context,'PDA_OPERATOR') && hasAnyPermission(props.context,['INVENTORY_READ','AGENT_INVENTORY_READ']) },
   { key:'in-progress', title:'正在进行', detail:'跟进待确认和待出库的订单', allowed:hasPermission(props.context,'ORDER_READ') },
   { key:'completed', title:'已完成', detail:'查看订单详情和出库记录', allowed:hasPermission(props.context,'ORDER_READ') },
+  { key:'cancelled', title:'已作废', detail:'查询已作废的订单和 PI', allowed:hasPermission(props.context,'ORDER_READ') || canReadCancelledPis.value },
   // 操作指南和历史链接仍可直接打开原有办理页面。
   { key:'locks', title:'锁定转订单', detail:'原地转单 · 保留占用', allowed:internal.value && hasAnyPermission(props.context,['AGENT_INVENTORY_READ','AGENT_LOCK_WRITE']) },
   { key:'orders', title:'订单与出库', detail:'确认 · 发货 · 出库明细', allowed:hasPermission(props.context,'ORDER_READ') },
@@ -38,7 +41,7 @@ const steps = computed(() => [
 ].filter(step => !props.customerLinks && step.allowed))
 const areas = computed(() => [
   { key: 'production', title: '生产作业', icon: 'production', description: '新建或打开一张生产单，在同一页完成扫码、打印和入库。', hint: '建单 → 扫码生产 → 标签打印 → 实物入库', keys: ['tasks', 'skus', 'prints'] },
-  { key: 'sales', title: '销售与交付', icon: 'orders', description: '按订单进度办理或查询。', hint: '', keys: ['in-progress', 'completed'] },
+  { key: 'sales', title: '销售与交付', icon: 'orders', description: '按订单进度办理或查询。', hint: '', keys: ['in-progress', 'completed', 'cancelled'] },
   { key: 'warehouse', title: '库存与锁定', icon: 'inventory', description: '按商品核对可用库存，为客户锁定所需数量。', hint: '核对规格 → 查看库存 → 客户锁定', keys: ['inventory'] },
 ].map(area => ({ ...area, steps: area.keys.flatMap(key => steps.value.filter(step => step.key === key)) })).filter(area => area.steps.length))
 const shortcuts = computed(() => [
@@ -158,8 +161,16 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
       :initial-sku-id="selectedSku?.id" :initial-model-id="selectedSku?.modelId"
       @navigate="navigate"
       @convert="lockNo => emit('convert', lockNo)" />
+    <section v-else-if="stage === 'cancelled'" class="sm-card">
+      <el-tabs v-if="hasPermission(context, 'ORDER_READ') && canReadCancelledPis" v-model="cancelledSection">
+        <el-tab-pane :label="tr('已作废订单')" name="orders" />
+        <el-tab-pane :label="tr('已作废 PI')" name="pis" />
+      </el-tabs>
+      <FulfillmentQueue v-if="hasPermission(context, 'ORDER_READ') && (!canReadCancelledPis || cancelledSection === 'orders')" kind="orders" order-scope="cancelled" :context="context" :refresh-key="refreshKey" @order="emit('order',$event)" />
+      <PiWorkspace v-else-if="canReadCancelledPis" :context="context" :allow-create="false" cancelled-only />
+    </section>
     <CompletedOrdersPage v-else-if="stage === 'completed'" />
-    <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders' || stage === 'in-progress'" :key="stage" :kind="stage === 'locks' ? 'locks' : 'orders'" :in-progress-only="stage === 'in-progress'" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
+    <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders' || stage === 'in-progress'" :key="stage" :kind="stage === 'locks' ? 'locks' : 'orders'" :order-scope="stage === 'in-progress' ? 'active' : undefined" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
     <PiWorkspace v-else-if="stage === 'pis'" :context="context" :allow-create="false" generic-entry @navigate="navigate" />
     </template>
   </div>
