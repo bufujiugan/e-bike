@@ -44,6 +44,7 @@ export type PiItem = {
   discountAmount: Money; taxAmount: Money; lineTotal: Money
 }
 export type PiPayment = {
+  requestId?: string
   id: number; amount: Money; currencyCode: string; status: string; receivedAt: string
   voucherObjectKey?: string | null; remark?: string | null
   piId: number; paymentMethod?: string | null; paymentMethodNote?: string | null; recordedAt?: string | null

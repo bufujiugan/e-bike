@@ -41,6 +41,7 @@ public interface PiMapper {
     PiView selectById(@Param("id") long id);
     PiView selectForUpdate(@Param("id") long id);
     PiView selectForSourceOrderForUpdate(@Param("orderId") long orderId);
+    List<String> selectLinkedOrderStatuses(@Param("piId") long piId);
     Long lockPi(@Param("id") long id);
     int insertPi(@Param("piNo") String piNo, @Param("request") PiCreateRequest request,
             @Param("tradeType") String tradeType, @Param("currencyCode") String currencyCode,

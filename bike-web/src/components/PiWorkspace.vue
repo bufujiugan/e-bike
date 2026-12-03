@@ -9,6 +9,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import { hasPermission, hasRole, type PermissionContext } from '../permissions'
 import { piApi, reservationLabel, type Money, type PiCreate, type PiWarehouseSkuStock, type PiDocument, type PiOptions, type PiPayment, type PiView, type PiLockOption, type PiLockSummary, type PiLogistics, type PiWorkflow, type PiWorkflowComplete, type PiListQuery } from '../pi-api'
+import PiPaymentRegistration from './PiPaymentRegistration.vue'
 import PiReceiptAttachments from './PiReceiptAttachments.vue'
 import PiTemplates from './PiTemplates.vue'
 import PiFulfillmentProfiles from './PiFulfillmentProfiles.vue'
@@ -764,6 +765,26 @@ const preview = computed(() => {
 })
 function message(error: unknown, fallback: string) { return api.isAxiosError(error) ? error.response?.data?.message ?? fallback : error instanceof Error ? error.message : fallback }
 let listVersion = 0, detailVersion = 0
+let orderPiListLoad: Promise<void> | undefined
+const orderPiFilters = ref<HTMLElement>()
+
+async function viewLinkedPiDetail() {
+  if (!props.linkedOrderId || !canRead.value) return
+  const loading = loadError.value ? load() : orderPiListLoad
+  await loading
+  if (!canRead.value || !orderPiFilters.value || loading !== orderPiListLoad) return
+  if (loadError.value) {
+    ElMessage.error(tr(loadError.value))
+    return
+  }
+  if (total.value === 1 && rows.value.length === 1) {
+    await openDetail(rows.value[0])
+  } else {
+    orderPiFilters.value?.focus()
+  }
+}
+defineExpose({ viewLinkedPiDetail })
+
 function listQuery(): PiListQuery {
   const scope = {
     ...salesScenarioFilters(props.salesScenario),
@@ -789,7 +810,12 @@ function listQuery(): PiListQuery {
   }
 }
 
-async function load() {
+function load() {
+  const loading = loadList()
+  if (props.linkedOrderId) orderPiListLoad = loading
+  return loading
+}
+async function loadList() {
   if (!canRead.value) return
   if (!europeScopeReady.value) { ++listVersion; rows.value = []; total.value = 0; busy.value = false; return }
   const version = ++listVersion; busy.value = true; loadError.value = ''
@@ -1074,23 +1100,21 @@ async function confirmPi() {
   } catch (error) { if (error !== 'cancel' && error !== 'close') operationError.value = message(error, 'PI 确认失败') }
   finally { actionBusy.value = false }
 }
-const paymentVisible = ref(false), paymentError = ref('')
+const paymentVisible = ref(false)
 const receiptVisible = ref(false), receiptPayment = ref<PiPayment | null>(null)
 function openReceipt(payment: PiPayment) { if (!showFinance.value) return; receiptPayment.value = payment; receiptVisible.value = true }
 watch(detailVisible, value => { if (!value) { receiptVisible.value = false; logisticsAttachmentVisible.value = false; logisticsAttachment.value = null; batchVisible.value = false; batchVehicles.value = [] } })
 watch(showFinance, value => { if (!value) { receiptVisible.value = false; receiptPayment.value = null } })
 const paymentMethods: Record<string, string> = { BANK_TRANSFER: '银行转账', CASH: '现金', OTHER: '其他' }
-const payment = reactive({ requestId: '', amount: '', currencyCode: '', receivedAt: '', remark: '', paymentMethod: '', paymentMethodNote: '' })
-function openPayment() { if (!detail.value || !canPay.value) return; Object.assign(payment, { requestId: createUuid(), amount: '', currencyCode: detail.value.currencyCode, receivedAt: '', remark: '', paymentMethod: '', paymentMethodNote: '' }); paymentError.value = ''; paymentVisible.value = true }
-async function savePayment() {
-  if (!detail.value || !canPay.value || actionBusy.value) return
-  if (!payment.paymentMethod || payment.paymentMethod === 'OTHER' && !payment.paymentMethodNote.trim()) { paymentError.value = '请选择收款方式，其他方式须填写说明'; return }
-  const amount = cents(payment.amount)
-  if (amount == null || amount < 1n) { paymentError.value = '请输入大于 0 且最多两位小数的到账金额'; return }
-  actionBusy.value = true; paymentError.value = ''
-  try { detail.value = await piApi.payment(detail.value.id, { ...payment, amount: fromCents(amount), receivedAt: payment.receivedAt || null }); paymentVisible.value = false; detailTab.value = 'payment'; await loadWorkflow(detail.value.id); await load(); ElMessage.success(tr('到账记录已保存，流程已自动推进')) }
-  catch (error) { paymentError.value = message(error, '收款登记失败，保留当前表单可安全重试') }
-  finally { actionBusy.value = false }
+function openPayment() {
+  if (detail.value && canPay.value) paymentVisible.value = true
+}
+async function paymentSaved(updated: PiView) {
+  paymentVisible.value = false
+  detail.value = updated
+  detailTab.value = 'payment'
+  await loadWorkflow(updated.id)
+  await load()
 }
 const reversalVisible = ref(false), reversalError = ref('')
 const reversal = reactive({ paymentId: 0, requestId: '', revision: 1, reason: '' })
@@ -1351,7 +1375,7 @@ onBeforeUnmount(() => {
         <el-alert v-if="europeWarehouse && !canCreateInScope" :title='tr("该仓库已停用，仅可查看历史订单；新建 PI 请选用启用仓库。")' type="warning" :closable="false" />
       </section>
       <PiBusinessDashboard v-if="internal && !europe && !salesScenario && !cancelledOnly" :refresh="reportRefresh" @open-pi="id => openDetail({ id })" />
-      <div v-if="linkedOrderId" class="pi-filter-choices" role="group" :aria-label="tr('已关联 PI')">
+      <div v-if="linkedOrderId" ref="orderPiFilters" tabindex="-1" class="pi-filter-choices" role="group" :aria-label="tr('已关联 PI')">
         <button type="button" :aria-pressed="orderPiGroup === 'active'" @click="selectOrderPiGroup('active')">{{ tr('正在进行') }}</button>
         <button type="button" :aria-pressed="orderPiGroup === 'completed'" @click="selectOrderPiGroup('completed')">{{ tr('已完成') }}</button>
         <button v-if="!isAgent" type="button" :aria-pressed="orderPiGroup === 'cancelled'" @click="selectOrderPiGroup('cancelled')">{{ tr('已作废') }}</button>
@@ -1632,7 +1656,7 @@ onBeforeUnmount(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="detailVisible" :title="detail ? `${detail.piNo} · V${detail.revision}` : tr('PI 详情')" width="min(1100px, 96vw)" :close-on-click-modal="false">
+    <el-dialog v-model="detailVisible" :title="detail ? `${detail.piNo} · V${detail.revision}` : tr('PI 详情')" width="min(1100px, 96vw)" :append-to-body="Boolean(linkedOrderId)" :close-on-click-modal="false">
       <div v-loading="detailBusy" class="pi-detail"><el-alert v-if="operationError" :title="tr(operationError)" type="error" :closable="false" show-icon />
         <template v-if="detail"><div class="pi-detail-heading"><div><el-tag>{{ tr(stateNames[detail.status] ?? detail.status) }}</el-tag><strong>{{ detail.customerName }}</strong><span>{{ detail.tradeType === 'EXPORT' ? tr('外销') : tr('内销') }} · {{ detail.currencyCode }}</span></div><strong class="pi-grand-total">{{ money(detail.totalAmount) }}</strong></div>
           <div class="pi-actions">
@@ -1704,7 +1728,7 @@ onBeforeUnmount(() => {
       <el-alert v-if="reservationError" :title="tr(reservationError)" type="error" :closable="false" show-icon />
       <template #footer><el-button :disabled="actionBusy" @click="reservationVisible = false">{{ tr("取消") }}</el-button><el-button type="primary" :loading="actionBusy" @click="saveReservation">{{ tr("确认重新占用") }}</el-button></template>
     </el-dialog>
-    <el-dialog v-model="paymentVisible" :title='tr("登记到账")' width="520px" :close-on-click-modal="false"><el-form label-position="top"><el-form-item :label='tr("到账金额")' required><el-input v-model="payment.amount" inputmode="decimal"><template #append>{{ payment.currencyCode }}</template></el-input></el-form-item><el-form-item :label='tr("到账时间")'><el-date-picker v-model="payment.receivedAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" :placeholder='tr("留空使用当前时间")' /></el-form-item><el-form-item :label='tr("收款方式")' required><el-select v-model="payment.paymentMethod"><el-option v-for="(label, key) in paymentMethods" :key="key" :value="key" :label="tr(label)" /></el-select></el-form-item><el-form-item v-if="payment.paymentMethod === 'OTHER'" :label='tr("其他方式说明")' required><el-input v-model="payment.paymentMethodNote" maxlength="200" /></el-form-item><el-form-item :label='tr("到账说明")'><el-input v-model="payment.remark" type="textarea" maxlength="500" :placeholder='tr("到账来源、银行流水说明等")' /></el-form-item></el-form><el-alert v-if="paymentError" :title="tr(paymentError)" type="error" :closable="false" /><template #footer><el-button :disabled="actionBusy" @click="paymentVisible = false">{{ tr("取消") }}</el-button><el-button type="primary" :loading="actionBusy" @click="savePayment">{{ tr("确认到账") }}</el-button></template></el-dialog>
+    <PiPaymentRegistration v-if="paymentVisible && detail && canPay" :pi="detail" @close="paymentVisible = false" @saved="paymentSaved" />
     <el-dialog v-model="releaseVisible" :title='tr("放行发货")' width="min(760px, 95vw)" :close-on-click-modal="false">
       <p>{{ tr("请核对合同、指定仓库库存及收款凭证；已确认的每笔收款须上传凭证后再放行出库。") }}</p>
       <PiRelatedActions v-if="releaseError" :actions="workflowRelatedActions" step="RELEASE_PI" :busy="actionBusy" @select="openRelatedSection" />

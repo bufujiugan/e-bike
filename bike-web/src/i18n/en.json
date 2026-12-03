@@ -1,4 +1,9 @@
 {
+  "付款附件": "Payment attachments",
+  "选择关联 PI": "Select a linked PI",
+  "到账记录加载失败": "Could not load payment records",
+  "暂无已确认的关联 PI": "No confirmed PI linked to this order",
+  "到账记录已保存": "Payment recorded",
   "查看进度": "View progress",
   "收起进度": "Hide progress",
   "订单进度": "Order progress",

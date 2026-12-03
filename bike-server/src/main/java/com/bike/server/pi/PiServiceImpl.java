@@ -489,15 +489,21 @@ public class PiServiceImpl implements PiService {
             return enrich(pi);
         }
         if (!PUBLISHED.contains(pi.getStatus())) fail("INVALID_STATUS_TRANSITION", "只有已确认 PI 可以登记收款");
-        if (business != null) business.requireDocuments(id);
+        // 整个 PI 已出库时，后续尾款只更新收款台账；仍有待履约订单时沿用原放行与占库规则。
+        var orderStatuses = mapper.selectLinkedOrderStatuses(id);
+        boolean fullyShipped = !orderStatuses.isEmpty() && orderStatuses.stream().allMatch("SHIPPED"::equals);
+        if (!fullyShipped && business != null) business.requireDocuments(id);
         BigDecimal before = mapper.paymentTotal(id);
         BigDecimal after = money(before.add(normalized.amount()));
         if (mapper.insertPayment(id, normalized, CurrentOperator.id()) != 1) fail("PI_PAYMENT_FAILED", "收款登记失败");
         String paymentStatus = paymentStatus(after, pi);
         if (mapper.syncSeriesPaymentStatus(id, after) < 1) fail("PI_PAYMENT_FAILED", "收款状态更新失败");
-        String reservationStatus = business == null ? reservations.retainAfterPayment(pi, after)
-                : after.compareTo(pi.getDepositRequiredAmount()) < 0 ? "AWAITING_PAYMENT"
-                : business.reserveAfterPayment(pi, after) ? "PAID_HELD" : "AWAITING_WAREHOUSE_STOCK";
+        String reservationStatus = "FULFILLED";
+        if (!fullyShipped) {
+            reservationStatus = business == null ? reservations.retainAfterPayment(pi, after)
+                    : after.compareTo(pi.getDepositRequiredAmount()) < 0 ? "AWAITING_PAYMENT"
+                    : business.reserveAfterPayment(pi, after) ? "PAID_HELD" : "AWAITING_WAREHOUSE_STOCK";
+        }
         audit(id, "登记 PI 收款", Map.of("paidAmount", before, "paymentStatus", pi.getPaymentStatus()),
                 Map.of("paidAmount", after, "paymentStatus", paymentStatus, "requestId", normalized.requestId(),
                         "amount", normalized.amount(), "currency", normalized.currencyCode(),

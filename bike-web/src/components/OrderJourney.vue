@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { tr, trInline } from '../i18n/language'
 import RecordIdColumn from './table/RecordIdColumn.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../api'
 import { hasAnyPermission, hasPermission, hasRole, type PermissionContext } from '../permissions'
@@ -20,6 +20,8 @@ const props = defineProps<{ orderNo: string; context: PermissionContext | null }
 const emit = defineEmits<{ close: []; changed: []; 'continue-pi': [intent: SalesIntent] }>()
 const order = ref<any>(), sourceLock = ref<any>(), busy = ref(false), saving = ref(false), error = ref(''), lockError = ref('')
 const showPi = ref(false)
+const piWorkspace = ref<InstanceType<typeof PiWorkspace>>()
+const openingPiDetail = ref(false)
 const showContract = ref(false)
 const contractOpened = ref(false)
 const contractPreparation = ref<{ available: boolean; reason?: string; hasLinkedPi: boolean }>()
@@ -35,6 +37,7 @@ const needsPi = computed(() => (salesType.value === 'EXPORT' || salesType.value 
 const canPrepareContract = computed(() => internal.value && hasPermission(props.context, 'ORDER_READ') && hasPermission(props.context, 'ORDER_WRITE'))
 const canGenerateContract = computed(() => canPrepareContract.value && hasPermission(props.context, 'ORDER_WRITE') && contractPreparation.value?.available === true)
 const hasLinkedPi = computed(() => (contractPreparation.value?.hasLinkedPi ?? order.value?.hasLinkedPi) === true)
+const canViewLinkedPi = computed(() => hasLinkedPi.value && hasPermission(props.context, 'PI_READ'))
 let version = 0
 const internal = computed(() => !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR'))
 const editingTransport = ref(false)
@@ -70,6 +73,7 @@ const nextStep = computed(() => {
 })
 async function load() {
   const current = ++version
+  openingPiDetail.value = false
   busy.value = true; error.value = ''; lockError.value = ''; order.value = undefined; sourceLock.value = undefined
   contractPreparation.value = undefined; contractError.value = ''; showPi.value = false; typeChoice.value = ''
   try {
@@ -123,6 +127,18 @@ function continuePi() {
   if (!current || (salesType.value !== 'EXPORT' && salesType.value !== 'EUROPE')) return
   emit('continue-pi', { kind: 'order', salesType: salesType.value, europeTradeType: salesType.value === 'EUROPE' ? europeTradeType.value : undefined, orderId: current.id, orderNo: current.orderNo, customerId: current.customerId, customerName: current.customerName })
 }
+async function viewPiDetail() {
+  if (!canViewLinkedPi.value || openingPiDetail.value) return
+  const current = version
+  openingPiDetail.value = true
+  showPi.value = true
+  try {
+    await nextTick()
+    await piWorkspace.value?.viewLinkedPiDetail()
+  } finally {
+    if (current === version) openingPiDetail.value = false
+  }
+}
 function toggleContract() { showContract.value = !showContract.value; contractOpened.value = true }
 function openTransportEditor() {
   transportArrangement.value = order.value.transportArrangement ?? null
@@ -158,7 +174,15 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
     <el-alert v-if="error" type="error" :title="tr(error)" :closable="false" />
     <div v-loading="busy" class="order-journey">
       <template v-if="order">
-        <div class="journey-heading"><div><span class="journey-eyebrow">{{ tr("当前办理订单") }}</span><h2>{{ order.orderNo }}</h2><p>{{ order.customerName }} · {{ order.modelName }}</p></div><div class="journey-heading-actions"><el-tag :type="salesType ? 'success' : 'warning'">{{ tr(salesTypeLabel(salesType)) }}</el-tag><el-tag>{{ tr(names[order.status] ?? order.status) }}</el-tag><el-button :loading="busy" :disabled="editingTransport || saving" @click="load">{{ tr("刷新进度") }}</el-button></div></div>
+        <div class="journey-heading">
+          <div><span class="journey-eyebrow">{{ tr("当前办理订单") }}</span><h2>{{ order.orderNo }}</h2><p>{{ order.customerName }} · {{ order.modelName }}</p></div>
+          <div class="journey-heading-actions">
+            <el-tag :type="salesType ? 'success' : 'warning'">{{ tr(salesTypeLabel(salesType)) }}</el-tag>
+            <el-tag>{{ tr(names[order.status] ?? order.status) }}</el-tag>
+            <el-button v-if="canViewLinkedPi" type="primary" :loading="openingPiDetail" @click="viewPiDetail">{{ tr("查看详情") }}</el-button>
+            <el-button :loading="busy" :disabled="editingTransport || saving" @click="load">{{ tr("刷新进度") }}</el-button>
+          </div>
+        </div>
         <ol v-if="journeyStages.length" class="journey-stages" :aria-label='tr("订单办理进度")'><li v-for="(step, index) in journeyStages" :key="step.title" :class="step.state" :aria-current="step.state === 'current' ? 'step' : undefined"><span><AppIcon v-if="step.state === 'done'" name="check" /><template v-else>{{ index + 1 }}</template></span><strong>{{ tr(step.title) }}</strong></li></ol>
         <div class="journey-counts"><div>{{ tr("订购数量") }}<strong>{{ order.orderQty }} {{ tr("台") }}</strong></div><div>{{ tr("已出库") }}<strong>{{ order.shippedQty }} {{ tr("台") }}</strong></div><div>{{ tr("未出库") }}<strong>{{ Math.max(0, order.orderQty - order.shippedQty) }} {{ tr("台") }}</strong></div><div>{{ tr("库存占用") }}<strong>{{ tr(reservationLabel(order.reservationStatus)) }}</strong></div></div>
         <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
@@ -189,9 +213,9 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
           </div>
           <OrderPurchaseContract v-if="contractOpened && canGenerateContract" v-show="showContract" :order="order" @downloaded="contractDownloaded = true" />
         </section>
-        <div v-if="hasLinkedPi && hasPermission(context, 'PI_READ')" class="journey-actions"><el-button @click="showPi = !showPi">{{ showPi ? tr('收起已关联 PI') : tr('查看已关联 PI 与履约') }}</el-button></div>
+        <div v-if="canViewLinkedPi" class="journey-actions"><el-button @click="showPi = !showPi">{{ showPi ? tr('收起已关联 PI') : tr('查看已关联 PI 与履约') }}</el-button></div>
         <p v-if="['CONFIRMED','PARTIAL_SHIPPED'].includes(order.status)">{{ trInline("PDA：进入「出库」，选择客户「") }}{{ order.customerName }}{{ trInline("」，搜索订单「") }}{{ order.orderNo }}{{ trInline("」，核对后扫描整车总码。") }}<template v-if="hasLinkedPi">{{ tr("已关联 PI 的订单仍需完成原 PI 的确认、到账登记与发货放行。") }}</template></p>
-        <PiWorkspace v-if="showPi && hasLinkedPi" :context="context" :linked-order-id="order.id" :allow-create="false" />
+        <PiWorkspace v-if="showPi && canViewLinkedPi" ref="piWorkspace" :context="context" :linked-order-id="order.id" :allow-create="false" />
         <el-descriptions :title='tr("订单与来源")' :column="1" border>
           <el-descriptions-item :label='tr("销售类型")'>{{ tr(salesTypeLabel(salesType)) }}<template v-if="salesType && !order.selectedSalesType"> {{ tr("（按已关联单据归类）") }}</template></el-descriptions-item>
           <el-descriptions-item v-if="internal" :label='tr("购销合同方")'>{{ order.purchaseContractParty === 'YINSANHUAN' ? tr('银三环') : order.purchaseContractParty || tr('未登记') }}</el-descriptions-item>
@@ -245,6 +269,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
 </template>
 
 <style scoped>
+.journey-heading-actions{flex-wrap:wrap}.journey-heading-actions .el-button+.el-button{margin-left:0}
 .journey-transport-form{margin:16px 0;padding:16px;border:1px solid var(--el-border-color);border-radius:8px}
 .transport-remark{white-space:pre-wrap}
 .journey-eyebrow{display:block;margin-bottom:8px;color:#8192a5;font-size:11px;letter-spacing:1px}.journey-heading{padding:18px;background:#f6f9fd;border:1px solid #e4ecf5;border-radius:10px}.journey-heading h2{font-size:21px}.journey-heading p{margin-bottom:0}.journey-heading-actions{display:flex;align-items:center;gap:12px}.journey-stages{display:flex;list-style:none;gap:12px;padding:0;margin:20px 0}.journey-stages li{display:flex;align-items:center;gap:9px;flex:1;color:#8a9aab;font-size:12px}.journey-stages li:not(:last-child)::after{content:'';height:1px;background:#e1e8f0;flex:1;margin-left:8px}.journey-stages li>span{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:#f0f3f7;flex-shrink:0}.journey-stages .current{color:#2368cb}.journey-stages .current>span{background:#2368cb;color:white}.journey-stages .done{color:#168775}.journey-stages .done>span{background:#edf8f4}.journey-stages .app-icon{width:17px;height:17px}.journey-stages strong{font-weight:500}@media(max-width:600px){.journey-stages{flex-direction:column}.journey-stages li:not(:last-child)::after{display:none}}

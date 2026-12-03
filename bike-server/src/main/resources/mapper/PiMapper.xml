@@ -161,6 +161,16 @@
     <select id="selectForSourceOrderForUpdate" resultType="com.bike.server.pi.PiView">
         <include refid="base"/> WHERE p.source_order_id=#{orderId} FOR UPDATE
     </select>
+    <select id="selectLinkedOrderStatuses" resultType="string">
+        SELECT o.status
+        FROM (
+            SELECT source_order_id AS order_id FROM bike_pi WHERE id=#{piId}
+            UNION
+            SELECT l.order_id FROM bike_pi p JOIN bike_pi_order_link l ON l.series_id=p.series_id
+            WHERE p.id=#{piId}
+        ) linked
+        JOIN bike_sales_order o ON o.id=linked.order_id
+    </select>
     <select id="lockPi" resultType="long">SELECT id FROM bike_pi WHERE id=#{id} FOR UPDATE</select>
     <insert id="insertPi">
         INSERT INTO bike_pi(pi_no,revision,customer_id,customer_code,customer_name,agent_id,source_order_id,

@@ -52,10 +52,10 @@ watch(() => [props.modelValue, props.piId, props.payment.id] as const, () => {
 </script>
 
 <template>
-  <el-dialog v-model="visible" :title='tr("收款凭证")' width="min(800px, 95vw)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
+  <el-dialog v-model="visible" append-to-body :title='tr("收款凭证")' width="min(800px, 95vw)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
     <p>{{ trInline("到账时间：") }}{{ payment.receivedAt }} {{ trInline("· 金额：") }}{{ payment.currencyCode }} {{ payment.amount }}</p>
     <p v-if="payment.voucherObjectKey" class="receipt-hint">{{ tr("这笔收款保留了早期凭证引用，请核对并补传原文件。可下载凭证以本列表为准。") }}</p>
-    <BusinessAttachmentUpload v-if="modelValue && canUpload && payment.status === 'CONFIRMED'" :key="`${piId}/${payment.id}`" :endpoint="`/api/pis/${piId}/payments/${payment.id}/attachments`" @saved="saved" @busy="uploading = $event" />
+    <BusinessAttachmentUpload v-if="modelValue && canUpload && payment.status === 'CONFIRMED'" :disabled="loading" :key="`${piId}/${payment.id}`" :endpoint="`/api/pis/${piId}/payments/${payment.id}/attachments`" @saved="saved" @busy="uploading = $event" />
     <el-alert v-if="error" :title="tr(error)" type="error" :closable="false" show-icon />
     <el-table v-loading="loading" :data="rows" :empty-text='tr("这笔到账尚无已上传凭证")'>
       <RecordIdColumn />

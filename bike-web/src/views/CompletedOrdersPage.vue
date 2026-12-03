@@ -18,6 +18,7 @@ type CompletedOrder = {
   createdAt: string
 }
 
+defineProps<{ context: import('../permissions').PermissionContext | null }>()
 const pageSize = 20
 const page = ref(1)
 const searchInput = ref('')
@@ -117,7 +118,7 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
 
     <Pagination v-if="!error" v-model:page="page" :total="total" :page-size="pageSize" :disabled="loading" />
   </section>
-  <CompletedOrderDetails v-model="detailVisible" :order-no="detailOrderNo" />
+  <CompletedOrderDetails :context="context" v-model="detailVisible" :order-no="detailOrderNo" />
 </template>
 
 <style scoped>

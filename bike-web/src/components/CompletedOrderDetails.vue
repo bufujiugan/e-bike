@@ -9,6 +9,9 @@ import EmptyState from './common/EmptyState.vue'
 import DataTable from './table/DataTable.vue'
 import OrderSkuLines from './OrderSkuLines.vue'
 
+import OrderPiPayments from './OrderPiPayments.vue'
+import { canReadPiPayments, hasPermission, type PermissionContext } from '../permissions'
+
 type Shipment = {
   vehicleQrCode: string
   frameSn: string
@@ -25,6 +28,7 @@ type OrderOperation = {
 }
 
 type OrderDetails = {
+  id: number
   orderNo: string
   customerName: string
   agentName: string | null
@@ -50,7 +54,7 @@ type OrderDetails = {
 }
 
 const visible = defineModel<boolean>({ required: true })
-const props = defineProps<{ orderNo: string }>()
+const props = defineProps<{ orderNo: string; context: PermissionContext | null }>()
 const order = ref<OrderDetails>()
 const loading = ref(false)
 const error = ref('')
@@ -145,6 +149,8 @@ watch([visible, () => props.orderNo, refreshVersion], async ([isVisible, orderNo
           <div class="detail-remark"><dt>{{ tr("备注") }}</dt><dd>{{ order.remark || '—' }}</dd></div>
         </dl>
       </section>
+      <OrderPiPayments v-if="visible && order.status === 'SHIPPED' && order.hasLinkedPi && canReadPiPayments(context)"
+        :key="order.id" :order-id="order.id" :can-upload="hasPermission(context, 'PI_PAYMENT_CONFIRM')" />
       <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
 
       <section v-if="order.operations" :aria-label='tr("订单操作记录")'>

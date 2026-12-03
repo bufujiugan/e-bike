@@ -358,6 +358,24 @@ class PiServiceTest {
         verify(mapper).syncSeriesPaymentStatus(1L, money("100.00"));
     }
 
+    @org.junit.jupiter.params.provider.CsvSource({"SHIPPED,false", "PARTIAL_SHIPPED,true"})
+    @ParameterizedTest
+    void balancePaymentChecksAllLinkedOrdersBeforeReserving(String secondOrderStatus, boolean requiresReservation) {
+        prepareLocked("RELEASED");
+        var business = mock(PiBusinessService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "business", business);
+        when(mapper.selectLinkedOrderStatuses(1L)).thenReturn(List.of("SHIPPED", secondOrderStatus));
+        when(mapper.paymentTotal(1L)).thenReturn(money("30.00"));
+        when(mapper.insertPayment(eq(1L), any(), isNull())).thenReturn(1);
+        when(mapper.syncSeriesPaymentStatus(1L, money("100.00"))).thenReturn(1);
+
+        service.recordPayment(1, payment("balance", "70.00"));
+
+        verify(mapper).syncSeriesPaymentStatus(1L, money("100.00"));
+        verify(business, times(requiresReservation ? 1 : 0)).requireDocuments(1L);
+        verify(business, times(requiresReservation ? 1 : 0)).reserveAfterPayment(any(), eq(money("100.00")));
+    }
+
     @Test
     void cannotPublishWithoutSavedCommercialTermsAndTemplateIdentity() {
         prepareLocked("DRAFT");

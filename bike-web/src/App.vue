@@ -1536,7 +1536,7 @@ async function submitPrimaryAction() {
       <FreightForwardersPage v-else-if="activeView === 'freight-forwarders' && !passwordChangeVisible && visibleNavItems.some(item => item.key === activeView)" />
       <PiWorkspace v-else-if="activeView === 'pis' && !passwordChangeVisible" :context="authContext" :allow-create="false"
         :requested-detail-id="dispatchPiId" generic-entry @detail-requested="dispatchPiId = null" @navigate="navigate" />
-      <CompletedOrdersPage v-else-if="activeView === 'completed-orders' && hasPermission(authContext, 'ORDER_READ')" />
+      <CompletedOrdersPage :context="authContext" v-else-if="activeView === 'completed-orders' && hasPermission(authContext, 'ORDER_READ')" />
       <CustomerScopeManager v-else-if="activeView === 'customer-scopes' && !passwordChangeVisible && !isAgentAccount && !hasRole(authContext, 'PDA_OPERATOR') && hasPermission(authContext, 'CUSTOMER_SCOPE_MANAGE')" />
       <FileReviewManager v-else-if="activeView === 'file-reviews' && !passwordChangeVisible && !isAgentAccount && !hasRole(authContext, 'PDA_OPERATOR') && hasPermission(authContext, 'FILE_REVIEW_MANAGE')" />
       <AfterSalesWorkspace v-else-if="activeView === 'after-sales' && !passwordChangeVisible" :auth-context="authContext" />
