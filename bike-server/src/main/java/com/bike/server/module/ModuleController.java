@@ -21,8 +21,9 @@ public class ModuleController {
                                                 @RequestParam(required = false) String keyword,
                                                 @RequestParam(required = false) String salesType,
                                                 @RequestParam(required = false) String transportArrangement,
+                                                @RequestParam(required = false) String orderStatus,
                                                 @RequestParam(defaultValue = "1") long page,
                                                 @RequestParam(defaultValue = "100") long pageSize) {
-        return ApiResponse.success("查询成功", moduleService.list(module, keyword, salesType, transportArrangement, page, pageSize));
+        return ApiResponse.success("查询成功", moduleService.list(module, keyword, salesType, transportArrangement, orderStatus, page, pageSize));
     }
 }

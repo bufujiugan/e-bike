@@ -16,4 +16,6 @@ public interface ModuleService {
                                     long page, long pageSize) {
         return list(module, keyword, salesTypes, page, pageSize);
     }
+    ModulePageResponse list(String module, String keyword, String salesTypes, String transportArrangement,
+                            String orderStatus, long page, long pageSize);
 }

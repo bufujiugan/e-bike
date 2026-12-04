@@ -125,6 +125,20 @@ class SalesDocumentRoutingMysqlTest {
             var options = session.getMapper(com.bike.server.pi.PiMapper.class).selectOrderOptions("SO-RT-EXPORT");
             assertThat(options).isNotEmpty();
             assertThat(options.getFirst().get("salesType")).isEqualTo(SalesType.EXPORT);
+
+            orders.updateStatus(domestic, "SHIPPED");
+            orders.updateStatus(legacyDomestic, "CANCELLED");
+            orders.updateStatus(explicitExport, "SHIPPED");
+            orders.updateTransport(domestic, "SELLER_ARRANGED", null);
+            assertThat(modules.selectRowsPage("orders", null, columns, "so-rt", "创建时间", 0, 1, false,
+                    domesticTab, "SELLER_ARRANGED", "SHIPPED")).singleElement().satisfies(row -> {
+                assertThat(row.get("订单号")).isEqualTo("SO-RT-DOMESTIC");
+                assertThat(row.get("状态")).isEqualTo("已完成");
+            });
+            assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, null, "SHIPPED")).isOne();
+            assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, null, "CANCELLED")).isOne();
+            assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, "SELLER_ARRANGED", "CANCELLED")).isZero();
+
             session.rollback();
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();

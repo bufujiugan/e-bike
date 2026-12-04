@@ -12,7 +12,7 @@ import PiWorkspace from './PiWorkspace.vue'
 import AppIcon from './AppIcon.vue'
 import OrderPurchaseContract from './OrderPurchaseContract.vue'
 import OrderSkuLines from './OrderSkuLines.vue'
-import { salesTypeLabel, salesTypeOptions, type SalesIntent, type SalesType } from '../sales-routing'
+import { orderStatusLabels, salesTypeLabel, salesTypeOptions, type SalesIntent, type SalesType } from '../sales-routing'
 import OrderTransportFields from './OrderTransportFields.vue'
 import { transportLabel, type TransportArrangement } from '../order-transport'
 
@@ -47,7 +47,6 @@ const canEditTransport = computed(() => internal.value && active.value && salesT
   && hasPermission(props.context, 'ORDER_WRITE'))
 // 外销、欧洲订单由对应 PI 确认时一并确认；待选类型须先选择。
 const canConfirm = computed(() => internal.value && hasPermission(props.context, 'ORDER_WRITE') && beforeConfirm.value && salesType.value === 'DOMESTIC')
-const names: Record<string, string> = { DRAFT: '草稿', PENDING: '待确认', CONFIRMED: '待出库', PARTIAL_SHIPPED: '部分出库', SHIPPED: '已完成', CANCELLED: '已作废', CLOSED: '已关闭' }
 const journeyStages = computed(() => {
   const status = order.value?.status
   if (!status || ['CANCELLED', 'CLOSED'].includes(status)) return []
@@ -178,7 +177,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
           <div><span class="journey-eyebrow">{{ tr("当前办理订单") }}</span><h2>{{ order.orderNo }}</h2><p>{{ order.customerName }} · {{ order.modelName }}</p></div>
           <div class="journey-heading-actions">
             <el-tag :type="salesType ? 'success' : 'warning'">{{ tr(salesTypeLabel(salesType)) }}</el-tag>
-            <el-tag>{{ tr(names[order.status] ?? order.status) }}</el-tag>
+            <el-tag>{{ tr(orderStatusLabels[order.status] ?? order.status) }}</el-tag>
             <el-button v-if="canViewLinkedPi" type="primary" :loading="openingPiDetail" @click="viewPiDetail">{{ tr("查看详情") }}</el-button>
             <el-button :loading="busy" :disabled="editingTransport || saving" @click="load">{{ tr("刷新进度") }}</el-button>
           </div>

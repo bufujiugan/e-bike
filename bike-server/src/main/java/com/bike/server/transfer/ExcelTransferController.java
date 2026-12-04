@@ -22,8 +22,9 @@ public class ExcelTransferController {
     @PostMapping("/orders/import") public ApiResponse<ImportResult> ordersImport(@RequestPart("file") MultipartFile file) { return ApiResponse.success("导入完成", service.importOrders(file)); }
     @GetMapping("/export/{module}")
     public ResponseEntity<ByteArrayResource> export(@PathVariable String module, @RequestParam(required=false) String keyword,
-            @RequestParam(required=false) String salesType, @RequestParam(required=false) String transportArrangement) {
-        byte[] content = service.export(module, keyword, salesType, transportArrangement);
+            @RequestParam(required=false) String salesType, @RequestParam(required=false) String transportArrangement,
+            @RequestParam(required=false) String orderStatus) {
+        byte[] content = service.export(module, keyword, salesType, transportArrangement, orderStatus);
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + module + ".xlsx\"").body(new ByteArrayResource(content));
     }

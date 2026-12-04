@@ -43,7 +43,7 @@ const emit = defineEmits<{ 'update:search': [value: string]; 'update:page': [val
 </script>
 <template>
   <section class="sm-card sm-module-list"><SectionHeader :title="tr(title)"><span class="sm-scope-label">{{ tr('{count} 条查询结果', { count: module.total ?? 0 }) }}</span></SectionHeader>
-    <FilterBar><SearchBar :model-value="search" :placeholder="tr('搜索{title}…', { title: tr(title.replace(/列表$/, '')) })" @update:model-value="emit('update:search', $event)" /><template #actions><ActionToolbar><el-button type="primary" :loading="loading" @click="emit('refresh')"><AppIcon name="refresh" />{{ tr("刷新") }}</el-button><el-button :disabled="loading" @click="emit('reset')">{{ tr("重置") }}</el-button><slot name="actions" /></ActionToolbar></template></FilterBar>
+    <FilterBar><SearchBar :model-value="search" :placeholder="tr('搜索{title}…', { title: tr(title.replace(/列表$/, '')) })" @update:model-value="emit('update:search', $event)" /><slot name="filters" /><template #actions><ActionToolbar><el-button type="primary" :loading="loading" @click="emit('refresh')"><AppIcon name="refresh" />{{ tr("刷新") }}</el-button><el-button :disabled="loading" @click="emit('reset')">{{ tr("重置") }}</el-button><slot name="actions" /></ActionToolbar></template></FilterBar>
     <DataTable :rows="module.rows" :loading="loading" :error="error" :empty-title="search ? tr('没有符合条件的记录') : tr('暂无{title}', { title: tr(title.replace(/列表$/, '')) })" :max-height="540">
       <el-table-column v-for="{ column, index } in displayColumns" :key="column"
         :label="tr(isCustomerLockList && column === '锁定数量' ? '本单锁定数量（件）' : column)" :prop="String(index)"

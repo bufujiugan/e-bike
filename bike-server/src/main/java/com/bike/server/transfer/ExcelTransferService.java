@@ -114,8 +114,13 @@ public class ExcelTransferService {
 
     @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public byte[] export(String module, String keyword, String salesType, String transportArrangement) {
+        return export(module, keyword, salesType, transportArrangement, null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public byte[] export(String module, String keyword, String salesType, String transportArrangement, String orderStatus) {
         CurrentOperator.requirePermission("DATA_EXPORT");
-        ModulePageResponse page = exportPage(module, keyword, salesType, transportArrangement, 1);
+        ModulePageResponse page = exportPage(module, keyword, salesType, transportArrangement, orderStatus, 1);
         if (page.total() > 1_048_575) throw new BusinessException("EXPORT_LIMIT", "结果超出单个Excel工作表容量，请缩小查询范围");
         try (var workbook = new org.apache.poi.xssf.streaming.SXSSFWorkbook(100); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             workbook.setCompressTempFiles(true);
@@ -140,7 +145,7 @@ public class ExcelTransferService {
                     }
                 }
                 if (written >= expected) break;
-                page = exportPage(module, keyword, salesType, transportArrangement, ++pageNumber);
+                page = exportPage(module, keyword, salesType, transportArrangement, orderStatus, ++pageNumber);
                 if (page.rows().isEmpty()) throw new BusinessException("EXPORT_INCOMPLETE", "导出数据不完整，请重新查询后重试");
             }
             for (int i = 0; i < widths.length; i++) sheet.setColumnWidth(i, widths[i] * 256);
@@ -153,7 +158,8 @@ public class ExcelTransferService {
     }
 
     private ModulePageResponse exportPage(String module, String keyword, String salesType, String transportArrangement,
-                                          long pageNumber) {
+                                          String orderStatus, long pageNumber) {
+        if (orderStatus != null) return moduleService.list(module, keyword, salesType, transportArrangement, orderStatus, pageNumber, 100);
         if (salesType == null && transportArrangement == null) return moduleService.list(module, keyword, pageNumber, 100);
         return moduleService.list(module, keyword, salesType, transportArrangement, pageNumber, 100);
     }

@@ -13,7 +13,7 @@ import AccountSettingsDialog from './components/layout/AccountSettingsDialog.vue
 import BusinessModulePage from './views/BusinessModulePage.vue'
 import LockSkuPicker from './components/LockSkuPicker.vue'
 import type { LockSku } from './customer-status-api'
-import { salesTypeOptions, salesTypeNavKey, setSalesIntent, type SalesIntent, type SalesType } from './sales-routing'
+import { orderStatusLabels, salesTypeOptions, salesTypeNavKey, setSalesIntent, type SalesIntent, type SalesType } from './sales-routing'
 import { transportOptions, type TransportArrangement } from './order-transport'
 import OrderTransportFields from './components/OrderTransportFields.vue'
 import DashboardPage from './views/DashboardPage.vue'
@@ -358,6 +358,7 @@ function moduleColumnWidth(column: string) {
 }
 const moduleTableWidth = computed(() => activeModule.value.columns.reduce((width, column) => width + moduleColumnWidth(column), 200))
 const moduleSearch = ref('')
+const orderStatusFilter = ref<string | null>(null)
 const transportFilter = ref<TransportArrangement | null>(null)
 const newOrderTransport = reactive({ arrangement: null as TransportArrangement | null, remark: '' })
 type DomesticSkuOption = { skuId: number; skuCode: string; modelName: string; productName: string; specification: string }
@@ -810,6 +811,17 @@ async function loadAuthContext() {
   }
 }
 
+function moduleQueryParams(module: string) {
+  const keyword = moduleSearch.value.trim() || undefined
+  if (module !== 'orders') return { keyword }
+  return {
+    keyword,
+    salesType: isAgentAccount.value ? undefined : 'DOMESTIC,PENDING',
+    transportArrangement: transportFilter.value ?? undefined,
+    orderStatus: orderStatusFilter.value ?? undefined,
+  }
+}
+
 let moduleRequestVersion = 0
 async function loadModule(module: string) {
   const requestVersion = ++moduleRequestVersion
@@ -820,7 +832,7 @@ async function loadModule(module: string) {
   dataLoading.value = true
   dataError.value = ''
   try {
-    const response = await axios.get(`/api/modules/${module}`, { params: { keyword: moduleSearch.value.trim() || undefined, salesType: module === 'orders' && !isAgentAccount.value ? 'DOMESTIC,PENDING' : undefined, transportArrangement: module === 'orders' ? transportFilter.value ?? undefined : undefined, page: modulePage.value, pageSize: modulePageSize.value }, headers: { Authorization: `Bearer ${localStorage.getItem('bike_access_token')}` } })
+    const response = await axios.get(`/api/modules/${module}`, { params: { ...moduleQueryParams(module), page: modulePage.value, pageSize: modulePageSize.value }, headers: { Authorization: `Bearer ${localStorage.getItem('bike_access_token')}` } })
     if (requestVersion !== moduleRequestVersion || activeView.value !== module || !loggedIn.value) return
     modulePageData.value[module] = response.data.data
     lastLoadedAt.value = new Date().toLocaleString('zh-CN', {hour12:false})
@@ -861,7 +873,7 @@ watch([loggedIn, activeView], ([isLoggedIn]) => {
   if (isLoggedIn && !authContext.value?.mustChangePassword) void loadModule(activeView.value)
 })
 
-watch([moduleSearch, transportFilter], () => {
+watch([moduleSearch, transportFilter, orderStatusFilter], () => {
   modulePage.value = 1
   if (loggedIn.value && activeView.value !== 'dashboard') void loadModule(activeView.value)
 })
@@ -869,6 +881,7 @@ watch([moduleSearch, transportFilter], () => {
 function resetModuleSearch() {
   moduleSearch.value = ''
   transportFilter.value = null
+  orderStatusFilter.value = null
 }
 
 
@@ -1217,7 +1230,7 @@ async function cancelStockRecord(row: string[]) {
 
 async function downloadModule(module: string) {
   try {
-    const response = await axios.get(`/api/export/${module}`, { params: { keyword: moduleSearch.value.trim() || undefined, salesType: module === 'orders' && !isAgentAccount.value ? 'DOMESTIC,PENDING' : undefined, transportArrangement: module === 'orders' ? transportFilter.value ?? undefined : undefined }, headers: { Authorization: `Bearer ${localStorage.getItem('bike_access_token')}` }, responseType: 'blob' })
+    const response = await axios.get(`/api/export/${module}`, { params: moduleQueryParams(module), headers: { Authorization: `Bearer ${localStorage.getItem('bike_access_token')}` }, responseType: 'blob' })
     const url = URL.createObjectURL(response.data)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -1541,6 +1554,12 @@ async function submitPrimaryAction() {
       <FileReviewManager v-else-if="activeView === 'file-reviews' && !passwordChangeVisible && !isAgentAccount && !hasRole(authContext, 'PDA_OPERATOR') && hasPermission(authContext, 'FILE_REVIEW_MANAGE')" />
       <AfterSalesWorkspace v-else-if="activeView === 'after-sales' && !passwordChangeVisible" :auth-context="authContext" />
       <BusinessModulePage v-else :module-key="activeView" :module="activeModule" :title="activeNav?.label ?? tr('业务记录')" v-model:search="moduleSearch" v-model:page="modulePage" v-model:page-size="modulePageSize" :loading="dataLoading" :error="dataError" :context="authContext" :column-width="moduleColumnWidth" @refresh="loadModule(activeView)" @reset="resetModuleSearch" @page-change="loadModule(activeView)" @size-change="modulePage = 1; loadModule(activeView)">
+        <template #filters>
+          <el-select v-if="activeView === 'orders'" v-model="orderStatusFilter" clearable :value-on-clear="null"
+            :aria-label="tr('订单状态')" :placeholder="tr('全部订单状态')">
+            <el-option v-for="(label, status) in orderStatusLabels" :key="status" :label="tr(label)" :value="status" />
+          </el-select>
+        </template>
         <template #before-list><CustomerProfiles v-if="canOpenCustomerProfiles" ref="customerProfiles" :can-write="hasPermission(authContext, 'CUSTOMER_PROFILE_WRITE')" /></template>
         <template #actions>
           <el-select v-if="activeView === 'orders' && !isAgentAccount" v-model="transportFilter"

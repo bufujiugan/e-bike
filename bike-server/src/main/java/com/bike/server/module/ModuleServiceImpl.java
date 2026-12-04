@@ -49,6 +49,12 @@ public class ModuleServiceImpl implements ModuleService {
     @Override
     public ModulePageResponse list(String module, String keyword, String salesTypes, String transportArrangement,
                                    long page, long pageSize) {
+        return list(module, keyword, salesTypes, transportArrangement, null, page, pageSize);
+    }
+
+    @Override
+    public ModulePageResponse list(String module, String keyword, String salesTypes, String transportArrangement,
+                                   String orderStatus, long page, long pageSize) {
         if (!SUPPORTED_MODULES.contains(module)) {
             throw new BusinessException("MODULE_NOT_SUPPORTED", "不支持的业务模块");
         }
@@ -73,13 +79,15 @@ public class ModuleServiceImpl implements ModuleService {
         String transportFilter = "orders".equals(module)
                 ? com.bike.server.order.OrderTransportRequest.validateArrangement(transportArrangement) : null;
         long offset = (normalizedPage - 1) * normalizedSize;
-        // 未按销售类型筛选时沿用原查询签名。
-        long total = salesTypeFilter == null && transportFilter == null
+        String statusFilter = "orders".equals(module) && orderStatus != null && !orderStatus.isBlank()
+                ? orderStatus.trim() : null;
+        boolean hasOrderFilters = salesTypeFilter != null || transportFilter != null || statusFilter != null;
+        long total = !hasOrderFilters
                 ? moduleMapper.countRows(normalize(module), agentId, definition.columns(), normalizedKeyword, financialAudit)
-                : moduleMapper.countRows(normalize(module), agentId, definition.columns(), normalizedKeyword, financialAudit, salesTypeFilter, transportFilter);
-        var records = salesTypeFilter == null && transportFilter == null
+                : moduleMapper.countRows(normalize(module), agentId, definition.columns(), normalizedKeyword, financialAudit, salesTypeFilter, transportFilter, statusFilter);
+        var records = !hasOrderFilters
                 ? moduleMapper.selectRowsPage(normalize(module), agentId, definition.columns(), normalizedKeyword, sortColumn, offset, normalizedSize, financialAudit)
-                : moduleMapper.selectRowsPage(normalize(module), agentId, definition.columns(), normalizedKeyword, sortColumn, offset, normalizedSize, financialAudit, salesTypeFilter, transportFilter);
+                : moduleMapper.selectRowsPage(normalize(module), agentId, definition.columns(), normalizedKeyword, sortColumn, offset, normalizedSize, financialAudit, salesTypeFilter, transportFilter, statusFilter);
         var columns = new java.util.ArrayList<>(definition.columns());
         if ("parts".equals(module)) columns.add("图片");
         if ("stock-out".equals(module)) {

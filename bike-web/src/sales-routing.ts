@@ -1,6 +1,8 @@
 import type { PiLockOption } from './pi-api'
 import { reactive } from 'vue'
 
+export const orderStatusLabels: Record<string, string> = { DRAFT: '草稿', PENDING: '待确认', CONFIRMED: '待出库', PARTIAL_SHIPPED: '部分出库', SHIPPED: '已完成', CANCELLED: '已作废', CLOSED: '已关闭' }
+
 /** 订单销售去向：由经办人在锁定转单、建单或订单办理时明确选择，选定后不可修改。 */
 export type SalesType = 'DOMESTIC' | 'EXPORT' | 'EUROPE'
 
