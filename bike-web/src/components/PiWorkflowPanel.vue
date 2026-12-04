@@ -6,11 +6,10 @@ import PurchaseContractNumber from './PurchaseContractNumber.vue'
 import FreightForwarderPicker from './FreightForwarderPicker.vue'
 import type { FreightForwarder } from '../freight-forwarder-api'
 import type { FulfillmentRules } from '../fulfillment-api'
-import { piApi, type PiWorkflow, type PiWorkflowComplete, type PiWorkflowStep, type PiLogistics } from '../pi-api'
+import { piApi, type PiWorkflow, type PiWorkflowComplete, type PiLogistics } from '../pi-api'
 const props = defineProps<{ relatedActions?: PiRelatedAction[]; workflow: PiWorkflow | null; rules?: FulfillmentRules; busy: boolean; error: string; actionBusy: boolean; canWrite: boolean; canPay: boolean; canRelease: boolean; canLogistics: boolean; canAfterSales: boolean; piStatus: string; currencyCode: string; gateMet: boolean; reservationBlocked: boolean; piId: number; logistics: PiLogistics[]; domesticShipment?: boolean | null; chinaExport?: boolean }>()
 const emit = defineEmits<{ action: [action: 'CONFIRM_PI' | 'REGISTER_PAYMENT' | 'RELEASE_PI' | 'REGISTER_LOGISTICS']; complete: [stepCode: string, body: PiWorkflowComplete]; productionUpdate: [body: PiWorkflowComplete]; afterSales: []; related: [key: string] }>()
 const current = computed(() => props.workflow?.steps.find(s => s.code === props.workflow?.currentStep && s.status !== 'COMPLETED') || null)
-const completed = computed(() => props.workflow?.steps.filter(s => s.status === 'COMPLETED') || [])
 const purchaseContract = computed(() => props.workflow?.steps.find(step => step.code === 'PURCHASE_CONTRACT_READY')?.details)
 const purchaseContractParty = computed(() => purchaseContract.value?.purchaseContractParty === 'YINSANHUAN' ? '银三环' : purchaseContract.value?.purchaseContractParty)
 const customerForwarder = computed(() => props.rules?.deliveryMode === 'CUSTOMER_PICKUP' || props.workflow?.steps.find(s => s.code === 'FORWARDER_SELECTED')?.details?.forwarderResponsibility === 'CUSTOMER')
@@ -134,14 +133,6 @@ function submit() {
   }
   formError.value = ''; emit('complete', code, body)
 }
-function summary(step: PiWorkflowStep) {
-  const details = step.details
-  const forwarderSnapshot = props.chinaExport && step.code === 'FORWARDER_SELECTED'
-    ? [details?.forwarderAddress, details?.forwarderContact] : []
-  return [details?.contractNo, details?.purchaseContractNo, details?.forwarderName, ...forwarderSnapshot,
-    details?.domesticTrackingNo, details?.warehouseArrivalDate, details?.internationalTrackingNo,
-    details?.receivedDate, step.note].filter(Boolean).join(' · ')
-}
 watch(() => props.workflow, () => { if (!suspended.value && props.workflow?.steps.some(s => s.code === activeCode.value && s.status === 'COMPLETED')) dialogVisible.value = false })
 watch(() => props.workflow?.updates.length, (count, before) => { if (activeCode.value === 'PRODUCTION_FOLLOW_UP' && count !== before) dialogVisible.value = false })
 function closeAfterSuccess() { dialogVisible.value = false; suspended.value = false }
@@ -159,8 +150,6 @@ defineExpose({ closeAfterSuccess })
     <div v-if="rules && canWrite && !['DRAFT','CANCELLED','SUPERSEDED'].includes(piStatus)" class="workflow-actions"><span>{{ tr("其他待办（按实际进度办理）：") }}</span><el-button v-for="step in workflow?.steps.filter(s => s.status !== 'COMPLETED' && ['PURCHASE_CONTRACT_READY','FORWARDER_SELECTED','CI_SENT','RD_SENT','RD_SIGNED','CMR_COLLECTED'].includes(s.code))" :key="step.code" link :disabled="actionBusy" @click="openForm(step.code)">{{ step.name }}</el-button><el-button v-if="canPay" link @click="emit('action','REGISTER_PAYMENT')">{{ tr("登记到账") }}</el-button></div>
     <div class="workflow-actions"><el-button v-if="canWrite && !['CANCELLED','SUPERSEDED'].includes(piStatus)" link @click="openForm('PRODUCTION_FOLLOW_UP')">{{ tr("记录生产跟进（可选）") }}</el-button><el-button v-if="!rules && domesticShipment && canWrite && workflow?.steps.find(s => s.code === 'DOCUMENTS_READY')?.status === 'COMPLETED' && workflow?.steps.find(s => s.code === 'PURCHASE_CONTRACT_READY')?.status !== 'COMPLETED'" link @click="openForm('PURCHASE_CONTRACT_READY')">{{ tr("提前登记国内购销合同") }}</el-button><el-button v-if="canLogistics && ['WAREHOUSE_ARRIVED','TRACKING_RECORDED'].includes(current?.code || '')" link @click="emit('action', 'REGISTER_LOGISTICS')">{{ tr("登记批次物流") }}</el-button></div>
     <el-descriptions v-if="purchaseContract?.purchaseContractNo || purchaseContractParty" :title='tr("本单购销合同")' :column="1" border class="workflow-contract"><el-descriptions-item :label='tr("购销合同方")'>{{ purchaseContractParty || tr('未登记') }}</el-descriptions-item><el-descriptions-item :label='tr("购销合同号")'><PurchaseContractNumber :value="purchaseContract?.purchaseContractNo" /></el-descriptions-item></el-descriptions>
-    <details v-if="workflow?.updates.length" class="workflow-history"><summary>{{ tr("生产跟进记录（可选）") }}</summary><ol><li v-for="update in workflow.updates" :key="update.id"><div><strong>{{ update.details?.productionStatus }}</strong><small>{{ update.createdAt }} · {{ update.details?.materialStatus }} {{ update.note }}</small></div></li></ol></details>
-    <details v-if="completed.length" class="workflow-history"><summary>{{ trInline("查看已完成步骤（") }}{{ completed.length }}）</summary><ol><li v-for="step in completed" :key="step.code"><span>{{ step.order }}</span><div><strong>{{ step.name }}</strong><small>{{ summary(step) || tr('已完成') }}</small></div></li></ol></details>
   </section>
   <el-dialog v-model="dialogVisible" :title="activeCode === 'PRODUCTION_FOLLOW_UP' ? tr('记录生产跟进') : workflow?.steps.find(s => s.code === activeCode)?.name || tr('业务确认')" width="min(600px,94vw)" :close-on-click-modal="false">
     <el-alert v-if="error" :title="tr(error)" type="error" :closable="false" show-icon />

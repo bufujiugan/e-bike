@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { tr } from '../i18n/language'
-import { ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import api from '../api'
+import { piApi, type PiView } from '../pi-api'
+import { hasPermission, hasRole, type PermissionContext } from '../permissions'
 import CompletedOrderDetails from '../components/CompletedOrderDetails.vue'
 import StatusTag from '../components/business/StatusTag.vue'
 import DataTable from '../components/table/DataTable.vue'
@@ -9,6 +12,7 @@ import Pagination from '../components/table/Pagination.vue'
 import { salesTypeLabel } from '../sales-routing'
 
 type CompletedOrder = {
+  id: number
   orderNo: string
   customerName: string
   modelName: string
@@ -18,7 +22,11 @@ type CompletedOrder = {
   createdAt: string
 }
 
-defineProps<{ context: import('../permissions').PermissionContext | null }>()
+const props = defineProps<{ context: (PermissionContext & { userType?: string }) | null; preferPiDetails?: boolean }>()
+const emit = defineEmits<{ navigate: [view: string] }>()
+const PiWorkspace = defineAsyncComponent(() => import('../components/PiWorkspace.vue'))
+const canOpenPi = computed(() => hasPermission(props.context, 'PI_READ')
+  && !hasRole(props.context, 'PDA_OPERATOR') && props.context?.userType !== 'PDA_OPERATOR')
 const pageSize = 20
 const page = ref(1)
 const searchInput = ref('')
@@ -31,10 +39,68 @@ const error = ref('')
 const detailOrderNo = ref('')
 const detailVisible = ref(false)
 
-function openDetails(orderNo: string) {
-  detailOrderNo.value = orderNo
+const resolvingOrderId = ref<number>()
+const selectedPiId = ref<number>()
+const piChoices = ref<PiView[]>([])
+const choosePiVisible = ref(false)
+let detailRequest = 0
+
+function selectPi(id: number) {
+  choosePiVisible.value = false
+  selectedPiId.value = id
+}
+
+async function openDetails(order: Pick<CompletedOrder, 'id' | 'orderNo'>, showPi = props.preferPiDetails) {
+  const request = ++detailRequest
+  detailOrderNo.value = order.orderNo
+  if (showPi && canOpenPi.value) {
+    resolvingOrderId.value = order.id
+    try {
+      const linked: PiView[] = []
+      for (let page = 1; ; page++) {
+        const result = await piApi.list({ linkedOrderId: order.id, page, pageSize: 20 })
+        if (request !== detailRequest) return
+        linked.push(...result.records)
+        if (!result.records.length || linked.length >= result.total) break
+      }
+      // 订单出库完成时，PI 可能仍在履约；优先打开当前版本，只有历史单据时也可追溯。
+      const current = linked.filter(pi => pi.status !== 'SUPERSEDED' && pi.status !== 'CANCELLED')
+      const choices = current.length ? current : linked
+      if (choices.length === 1) {
+        selectPi(choices[0].id)
+        return
+      }
+      if (choices.length > 1) {
+        piChoices.value = choices
+        choosePiVisible.value = true
+        return
+      }
+      if (detailVisible.value) ElMessage.info(tr('暂无可查看的关联 PI'))
+    } catch {
+      if (request === detailRequest) ElMessage.error(tr('PI 列表加载失败'))
+      return
+    } finally {
+      if (request === detailRequest) resolvingOrderId.value = undefined
+    }
+  }
   detailVisible.value = true
 }
+
+onBeforeUnmount(() => { detailRequest++ })
+watch(detailVisible, visible => {
+  if (!visible) {
+    detailRequest++
+    resolvingOrderId.value = undefined
+    choosePiVisible.value = false
+    selectedPiId.value = undefined
+  }
+})
+watch([page, keyword, refreshVersion, canOpenPi], () => {
+  detailRequest++
+  resolvingOrderId.value = undefined
+  choosePiVisible.value = false
+  selectedPiId.value = undefined
+})
 
 function search() {
   keyword.value = searchInput.value.trim()
@@ -88,7 +154,7 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
     >
       <el-table-column prop="orderNo" :label='tr("订单号")' min-width="180">
         <template #default="{ row }">
-          <el-button link type="primary" :aria-label="tr('查看订单 {value0}', { value0: row.orderNo })" @click="openDetails(row.orderNo)">
+          <el-button link type="primary" :aria-label="tr('查看订单 {value0}', { value0: row.orderNo })" @click="openDetails(row)">
             {{ row.orderNo }}
           </el-button>
         </template>
@@ -106,9 +172,9 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
       <el-table-column :label='tr("状态")' width="100">
         <template #default><StatusTag :label='tr("已完成")' /></template>
       </el-table-column>
-      <el-table-column :label='tr("操作")' width="100">
+      <el-table-column :label='tr("操作")' width="100" :fixed="preferPiDetails ? 'right' : false">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetails(row.orderNo)">{{ tr("查看详情") }}</el-button>
+          <el-button link type="primary" :loading="resolvingOrderId === row.id" @click="openDetails(row)">{{ tr("查看详情") }}</el-button>
         </template>
       </el-table-column>
       <template v-if="error" #empty-action>
@@ -118,7 +184,19 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
 
     <Pagination v-if="!error" v-model:page="page" :total="total" :page-size="pageSize" :disabled="loading" />
   </section>
-  <CompletedOrderDetails :context="context" v-model="detailVisible" :order-no="detailOrderNo" />
+  <CompletedOrderDetails :context="context" v-model="detailVisible" :order-no="detailOrderNo">
+    <template #pi-details="{ order }">
+      <el-button v-if="canOpenPi" link type="primary" :loading="resolvingOrderId === order.id"
+        @click="openDetails(order, true)">{{ tr('查看办理资料') }}</el-button>
+    </template>
+  </CompletedOrderDetails>
+  <el-dialog v-model="choosePiVisible" :title="tr('选择关联 PI')" width="min(480px, 94vw)" append-to-body>
+    <div v-for="pi in piChoices" :key="pi.id">
+      <el-button link type="primary" @click="selectPi(pi.id)">{{ pi.piNo }} · V{{ pi.revision }}</el-button>
+    </div>
+  </el-dialog>
+  <PiWorkspace v-if="selectedPiId && canOpenPi" :context="context" :requested-detail-id="selectedPiId"
+    detail-only @detail-closed="selectedPiId = undefined" @navigate="emit('navigate', $event)" />
 </template>
 
 <style scoped>

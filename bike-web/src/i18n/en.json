@@ -1,4 +1,7 @@
 {
+  "查看办理资料": "View processing details",
+  "暂无可查看的关联 PI": "No linked PI is available to view",
+  "已填写的办理信息": "Saved processing details",
   "付款附件": "Payment attachments",
   "选择关联 PI": "Select a linked PI",
   "到账记录加载失败": "Could not load payment records",
@@ -1778,7 +1781,7 @@
   "后避震": "Aftershock avoidance.",
   "向 Totem 付款": "Payment to Totem",
   "向下阅读；窄屏可左右滑动": "reading down; narrow screens slide around",
-  "否": "Yes",
+  "否": "No",
   "否（合同要求以履约配置为准）": "No (contract requirements are based on performance configuration)",
   "否，不适用国内购销合同": "No, not applicable to domestic purchase and sale contracts",
   "含部件曾经绑定的车辆": "Includes vehicles previously assigned to this part",

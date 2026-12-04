@@ -169,7 +169,7 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
       <FulfillmentQueue v-if="hasPermission(context, 'ORDER_READ') && (!canReadCancelledPis || cancelledSection === 'orders')" kind="orders" order-scope="cancelled" :context="context" :refresh-key="refreshKey" @order="emit('order',$event)" />
       <PiWorkspace v-else-if="canReadCancelledPis" :context="context" :allow-create="false" cancelled-only />
     </section>
-    <CompletedOrdersPage :context="context" v-else-if="stage === 'completed'" />
+    <CompletedOrdersPage :context="context" v-else-if="stage === 'completed'" prefer-pi-details @navigate="navigate" />
     <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders' || stage === 'in-progress'" :key="stage" :kind="stage === 'locks' ? 'locks' : 'orders'" :order-scope="stage === 'in-progress' ? 'active' : undefined" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
     <PiWorkspace v-else-if="stage === 'pis'" :context="context" :allow-create="false" generic-entry @navigate="navigate" />
     </template>

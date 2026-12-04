@@ -25,6 +25,7 @@ import { customerProfileApi } from '../customer-profile-api'
 import PiTemplatePicker from './PiTemplatePicker.vue'
 import PiRelatedActions, { type PiRelatedAction } from './PiRelatedActions.vue'
 import PiWorkflowPanel from './PiWorkflowPanel.vue'
+import PiWorkflowHistory from './PiWorkflowHistory.vue'
 import PiManualWorkflowPanel from './PiManualWorkflowPanel.vue'
 import SalesSettlementPanel from './SalesSettlementPanel.vue'
 import PiFeeInput from './PiFeeInput.vue'
@@ -33,9 +34,9 @@ import '../styles/pi-draft.css'
 import { salesScenarioDefaults, salesScenarioFilters, matchesSalesScenario, salesChannelLayoutName, type PiSalesScenario } from '../pi-sales-scenario'
 import { clearSalesIntent, salesTypeLabel, type SalesIntent } from '../sales-routing'
 
-const props = withDefaults(defineProps<{ context: (PermissionContext & { userType?: string; username?: string }) | null; initialKeyword?: string; linkedOrderId?: number; cancelledOnly?: boolean; europe?: boolean; salesScenario?: PiSalesScenario; allowCreate?: boolean; intent?: SalesIntent | null; genericEntry?: boolean; requestedDetailId?: number | null }>(), { allowCreate: true, intent: null, genericEntry: false })
+const props = withDefaults(defineProps<{ context: (PermissionContext & { userType?: string; username?: string }) | null; initialKeyword?: string; linkedOrderId?: number; cancelledOnly?: boolean; europe?: boolean; salesScenario?: PiSalesScenario; allowCreate?: boolean; intent?: SalesIntent | null; genericEntry?: boolean; detailOnly?: boolean; requestedDetailId?: number | null }>(), { allowCreate: true, intent: null, genericEntry: false })
 const scenario = computed(() => props.salesScenario ? salesScenarioDefaults(props.salesScenario) : undefined)
-const emit = defineEmits<{ navigate: [view: string]; detailRequested: [] }>()
+const emit = defineEmits<{ navigate: [view: string]; detailRequested: []; detailClosed: [] }>()
 const isAgent = computed(() => hasRole(props.context, 'WEB_AGENT') || props.context?.userType === 'AGENT')
 const isPda = computed(() => hasRole(props.context, 'PDA_OPERATOR') || props.context?.userType === 'PDA_OPERATOR')
 const internal = computed(() => !isAgent.value && !isPda.value)
@@ -816,7 +817,7 @@ function load() {
   return loading
 }
 async function loadList() {
-  if (!canRead.value) return
+  if (!canRead.value || props.detailOnly) return
   if (!europeScopeReady.value) { ++listVersion; rows.value = []; total.value = 0; busy.value = false; return }
   const version = ++listVersion; busy.value = true; loadError.value = ''
   try { const result = await piApi.list({ ...listQuery(), page: page.value, pageSize: pageSize.value }); if (version === listVersion) { rows.value = result.records; total.value = result.total; reportRefresh.value++ } }
@@ -1339,7 +1340,7 @@ onMounted(() => {
   window.addEventListener('beforeunload', beforePageUnload)
   window.addEventListener('pagehide', saveOnPageHide)
   window.addEventListener('storage', refreshLocalDrafts)
-  if (canRead.value) { if (props.europe) void loadEuropeWarehouses(); else void load(); void loadProfiles(); if (internal.value && new URLSearchParams(window.location.search).get('panel') === 'profiles') profilesVisible.value = true }
+  if (canRead.value) { if (props.europe) void loadEuropeWarehouses(); else void load(); void loadProfiles(); if (!props.detailOnly && internal.value && new URLSearchParams(window.location.search).get('panel') === 'profiles') profilesVisible.value = true }
 })
 onBeforeUnmount(() => {
   persistLocalDraft(); customerLoadVersion++; lockVersion++; profileSelectionVersion++; optionLoadVersion++; listVersion++; detailVersion++; europeWarehouseLoadVersion++
@@ -1357,9 +1358,9 @@ onBeforeUnmount(() => {
     </el-alert>
     <PiTemplates v-if="templateVisible" :can-manage="canManageTemplates" :initial-template="templateAdjustmentSource" :trade-type="createVisible ? draft.tradeType : undefined" :selectable="createVisible && !draftProfile && !actionBusy" @select="chooseTemplate($event); templateVisible = false" />
   </el-dialog>
-  <section class="pi-workspace">
+  <section :class="{ 'pi-workspace': !detailOnly }">
     <el-empty v-if="!canRead" :description='tr("当前账号没有 PI 查看权限")' />
-    <template v-else>
+    <template v-else-if="!detailOnly">
       <h2 v-if="cancelledOnly">{{ tr('已作废 PI') }}</h2>
       <div v-else-if="!linkedOrderId" class="pi-heading"><div><h2>{{ tr(scenario?.title) || (europe ? tr('正常 PI 销售') : isAgent ? tr('我的 PI 单据') : tr('PI 与销售履约')) }}</h2><p>{{ europe ? tr('按实际出货仓办理 PI；新单默认简化办理，客户收款与付 Totem 分别登记。') : isAgent ? tr('查看已发布的单据、商品和物流进度。') : tr('维护商品与交易条款，跟进收款、放行和物流。') }}</p></div></div>
       <el-alert v-if="genericEntry && internal" :title='tr("此处用于查询和办理已有 PI。新建 PI 请按销售类型进入：外销到「销售订单 → 外销」（260728英国builtPI 模板），欧洲到「欧洲销售与交付 → 正常 PI 销售」（France_1104_PI 模板）；内销办理购销合同。")' type="warning" :closable="false" />
@@ -1656,7 +1657,7 @@ onBeforeUnmount(() => {
       </template>
     </el-dialog>
 
-    <el-dialog v-model="detailVisible" :title="detail ? `${detail.piNo} · V${detail.revision}` : tr('PI 详情')" width="min(1100px, 96vw)" :append-to-body="Boolean(linkedOrderId)" :close-on-click-modal="false">
+    <el-dialog v-model="detailVisible" :title="detail ? `${detail.piNo} · V${detail.revision}` : tr('PI 详情')" width="min(1100px, 96vw)" :append-to-body="detailOnly || Boolean(linkedOrderId)" :close-on-click-modal="false" @closed="emit('detailClosed')">
       <div v-loading="detailBusy" class="pi-detail"><el-alert v-if="operationError" :title="tr(operationError)" type="error" :closable="false" show-icon />
         <template v-if="detail"><div class="pi-detail-heading"><div><el-tag>{{ tr(stateNames[detail.status] ?? detail.status) }}</el-tag><strong>{{ detail.customerName }}</strong><span>{{ detail.tradeType === 'EXPORT' ? tr('外销') : tr('内销') }} · {{ detail.currencyCode }}</span></div><strong class="pi-grand-total">{{ money(detail.totalAmount) }}</strong></div>
           <div class="pi-actions">
@@ -1681,6 +1682,8 @@ onBeforeUnmount(() => {
           <p v-if="detailProfile">{{ trInline("履约配置：") }}{{ detailProfile.name }} · {{ detailProfile.version }}{{ trInline("；收款主体：") }}{{ detailProfile.collectionEntity }}<span v-if="detail.document?.business?.paymentDueDate">{{ trInline("；付款到期：") }}{{ detail.document.business.paymentDueDate }}</span></p>
           <PiManualWorkflowPanel v-if="internal && manualWorkflow" :workflow="workflow" :busy="workflowBusy || workflowActionBusy || actionBusy" :error="workflowError || releaseError" :can-write="canWrite" :can-release="canRelease" :pi-status="detail.status" @complete="completeWorkflow" @confirm-pi="handleWorkflowAction('CONFIRM_PI')" @release="releaseManualPi" />
           <PiWorkflowPanel v-if="internal && !manualWorkflow" :related-actions="workflowRelatedActions" :workflow="workflow" :rules="detailProfile?.rules" :busy="workflowBusy" :error="workflowError" :action-busy="workflowActionBusy || actionBusy" :can-write="canWrite" :can-pay="canPay" :can-release="canRelease" :can-logistics="canLogistics" :can-after-sales="canAfterSales" :pi-id="detail.id" :logistics="detail.logistics" :domestic-shipment="detail.document?.business?.domesticShipment" :china-export="detailIsChinaExport" :pi-status="detail.status" :currency-code="detail.currencyCode" :gate-met="gateMet" :reservation-blocked="reservationBlocked" @action="handleWorkflowAction" @complete="completeWorkflow" @related="openRelatedSection" @production-update="recordProductionUpdate" @after-sales="emit('navigate', 'after-sales')" />
+          <PiWorkflowHistory v-if="internal && workflow" :key="detail.id" :workflow="workflow"
+            :currency-code="detail.currencyCode" :expanded="detailOnly || workflow.completedCount === workflow.totalCount" />
           <div ref="detailTabsElement"></div>
           <el-button v-if="relatedReturn" link type="primary" :disabled="actionBusy" @click="resumeRelatedForm">{{ tr("返回放行发货") }}</el-button>
           <el-tabs v-model="detailTab">

@@ -145,7 +145,9 @@ watch([visible, () => props.orderNo, refreshVersion], async ([isVisible, orderNo
           <div><dt>{{ tr("最近更新时间") }}</dt><dd>{{ formatTime(order.updatedAt) }}</dd></div>
           <div v-if="!order.skuLines?.length"><dt>{{ tr("来源锁定单号") }}</dt><dd>{{ order.sourceLockNo || '—' }}</dd></div>
           <div v-if="order.purchaseContractNo"><dt>{{ tr("购销合同号") }}</dt><dd>{{ order.purchaseContractNo }}</dd></div>
-          <div><dt>{{ tr("关联 PI") }}</dt><dd>{{ order.hasLinkedPi ? tr('已关联') : tr('未关联') }}</dd></div>
+          <div><dt>{{ tr("关联 PI") }}</dt><dd>{{ order.hasLinkedPi ? tr('已关联') : tr('未关联') }}
+            <slot v-if="order.hasLinkedPi" name="pi-details" :order="order" />
+          </dd></div>
           <div class="detail-remark"><dt>{{ tr("备注") }}</dt><dd>{{ order.remark || '—' }}</dd></div>
         </dl>
       </section>
