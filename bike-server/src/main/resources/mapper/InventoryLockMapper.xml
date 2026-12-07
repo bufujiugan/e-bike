@@ -2,9 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.bike.server.lock.InventoryLockMapper">
     <select id="selectDatabaseTime" resultType="java.time.LocalDateTime">SELECT NOW(3)</select>
-    <select id="selectCustomerLock" resultType="com.bike.server.lock.InventoryLockMapper$CustomerLockRow">
+    <select id="listCustomerLocks" resultType="com.bike.server.lock.InventoryLockMapper$CustomerLockRow">
         SELECT lock_no, CAST(UNIX_TIMESTAMP(expire_time) * 1000 AS SIGNED) expires_at_millis
         FROM bike_inventory_lock WHERE lock_request_id=#{lockRequestId} AND scope_type IN ('MODEL_LEGACY','CUSTOMER_SKU')
+        ORDER BY id
     </select>
     <select id="selectLockableSkus" resultType="com.bike.server.lock.InventoryLockService$LockSkuOption">
         WITH physical AS (

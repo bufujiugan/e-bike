@@ -61,6 +61,12 @@ public class CustomerStatusController {
         return ApiResponse.success(inventoryLocks.lockCustomerInventory(request));
     }
 
+    @PostMapping("/inventory-locks/batch")
+    public ApiResponse<InventoryLockService.CustomerLockBatchReceipt> lockInventoryBatch(
+            @Valid @RequestBody InventoryLockService.CustomerLockBatchRequest request) {
+        return ApiResponse.success(inventoryLocks.lockCustomerInventoryBatch(request));
+    }
+
     @GetMapping("/part-prices")
     public ApiResponse<PageResponse<PartPricingService.Price>> parts(@RequestParam(required = false) @Size(max = 128) String keyword,
                                                                      @RequestParam(defaultValue = "1") long page) {

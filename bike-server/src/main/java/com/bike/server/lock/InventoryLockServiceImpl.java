@@ -14,6 +14,9 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -80,6 +83,22 @@ public class InventoryLockServiceImpl implements InventoryLockService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public CustomerLockReceipt lockCustomerInventory(CustomerLockRequest request) {
+        return createCustomerLocks(request.requestId(), List.of(request)).locks().getFirst();
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CustomerLockBatchReceipt lockCustomerInventoryBatch(CustomerLockBatchRequest request) {
+        var lines = request.items().stream().sorted(Comparator.comparingLong(CustomerLockItem::modelId))
+                .map(item -> new CustomerLockRequest(request.requestId(), item.modelId(), item.quantity(),
+                        request.customerRequirement(), item.skuId())).toList();
+        if (lines.stream().map(CustomerLockRequest::modelId).distinct().count() != lines.size()) {
+            throw new BusinessException("INVALID_PARAMETER", "同一车型只能选择一次");
+        }
+        return createCustomerLocks(request.requestId(), lines);
+    }
+
+    private CustomerLockBatchReceipt createCustomerLocks(String clientRequestId, List<CustomerLockRequest> lines) {
         CurrentOperator.requireWebAccess();
         CurrentOperator.requireAnyRole("WEB_CUSTOMER", "WEB_AGENT");
         boolean isCustomer = CurrentOperator.hasRole("WEB_CUSTOMER");
@@ -91,28 +110,40 @@ public class InventoryLockServiceImpl implements InventoryLockService {
 
         // 锁定、到期和库存变动共用生产互斥，库存校验与写入在同一事务内完成。
         guard.lock();
-        String requestId = request.requestId().strip();
-        String hash = customerRequestHash(customerId, agentId, request);
+        String requestId = clientRequestId.strip();
+        // 保留单行旧摘要，多行按车型顺序计算，调整勾选顺序后重试仍返回同一批回执。
+        String hash = lines.size() == 1 ? customerRequestHash(customerId, agentId, lines.getFirst())
+                : digest(lines.stream().map(line -> customerRequestHash(customerId, agentId, line))
+                        .collect(Collectors.joining(":", "CUSTOMER_BATCH:", "")));
         var previous = lockRequests.request(operatorId, requestId);
         if (previous != null) {
             if (!hash.equals(previous.payloadHash())) {
                 throw new BusinessException("INVENTORY_LOCK_REQUEST_CONFLICT", "同一请求标识不能用于不同锁定内容");
             }
-            return customerReceipt(previous.id());
+            return customerReceipts(previous.id());
         }
 
-        requireModelStock(request.modelId(), request.quantity(), agentId);
-        requireSkuStock(request.modelId(), request.skuId(), request.quantity());
+        for (var line : lines) {
+            requireModelStock(line.modelId(), line.quantity(), agentId);
+            requireSkuStock(line.modelId(), line.skuId(), line.quantity());
+        }
         LocalDateTime expireTime = mapper.selectDatabaseTime().plusHours(defaultLockHours());
         if (lockRequests.insertRequest(operatorId, requestId, hash) != 1) throw lockCreationFailed();
         long lockRequestId = lockRequests.request(operatorId, requestId).id();
+        for (var line : lines) {
+            insertCustomerLockLine(customerId, agentId, line, expireTime, operatorId, lockRequestId);
+        }
+        return customerReceipts(lockRequestId);
+    }
+
+    private void insertCustomerLockLine(Long customerId, Long agentId, CustomerLockRequest request,
+                                        LocalDateTime expireTime, long operatorId, long lockRequestId) {
         String lockNo = newLockNo();
         if (mapper.insertCustomerLock(lockNo, customerId, agentId, request, expireTime, operatorId, lockRequestId) != 1
                 || mapper.insertDetail(lockNo, request.modelId(), request.quantity()) != 1
                 || recordLock(lockNo, request.modelId(), request.quantity(), operatorId) != 1) {
             throw lockCreationFailed();
         }
-        return customerReceipt(lockRequestId);
     }
 
     @Override
@@ -168,10 +199,11 @@ public class InventoryLockServiceImpl implements InventoryLockService {
         return new BusinessException("INVENTORY_LOCK_CREATE_FAILED", "库存锁定创建失败");
     }
 
-    private CustomerLockReceipt customerReceipt(long lockRequestId) {
-        var lock = mapper.selectCustomerLock(lockRequestId);
-        if (lock == null) throw new BusinessException("INVENTORY_LOCK_NOT_FOUND", "库存锁定不存在");
-        return new CustomerLockReceipt(lock.lockNo(), Instant.ofEpochMilli(lock.expiresAtMillis()));
+    private CustomerLockBatchReceipt customerReceipts(long lockRequestId) {
+        var locks = mapper.listCustomerLocks(lockRequestId);
+        if (locks.isEmpty()) throw new BusinessException("INVENTORY_LOCK_NOT_FOUND", "库存锁定不存在");
+        var receipts = locks.stream().map(lock -> new CustomerLockReceipt(lock.lockNo(), Instant.ofEpochMilli(lock.expiresAtMillis()))).toList();
+        return new CustomerLockBatchReceipt("LB" + lockRequestId, receipts);
     }
 
     private static String customerRequestHash(Long customerId, Long agentId, CustomerLockRequest request) {
@@ -179,6 +211,10 @@ public class InventoryLockServiceImpl implements InventoryLockService {
         if (request.skuId() != null) payload = "SKU:" + request.skuId() + ":" + payload;
         // 无需求说明时保留旧请求的摘要，历史客户端重试可取回原锁定。
         if (request.customerRequirement() != null) payload += ":" + request.customerRequirement();
+        return digest(payload);
+    }
+
+    private static String digest(String payload) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {

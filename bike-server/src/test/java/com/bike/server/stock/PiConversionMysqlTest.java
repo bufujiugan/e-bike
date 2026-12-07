@@ -3,6 +3,11 @@ package com.bike.server.stock;
 import static org.assertj.core.api.Assertions.*;
 import com.bike.server.common.BusinessException;
 import com.bike.server.lock.SkuLockRequest;
+import com.bike.server.lock.InventoryLockService;
+import com.bike.server.lock.InventoryLockService.CustomerLockBatchRequest;
+import com.bike.server.lock.InventoryLockService.CustomerLockItem;
+import com.bike.server.lock.InventoryLockServiceImpl;
+import com.bike.server.customer.CustomerPortalService;
 import com.bike.server.pi.*;
 import java.math.BigDecimal;
 import java.util.*;
@@ -15,16 +20,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 class PiConversionMysqlTest {
     @Test void customerLocksExactSkuAndPiKeepsSpecificationAndRequirement() throws Exception {
         try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
-            try (var stream = org.apache.ibatis.io.Resources.getResourceAsStream("db/migration/V72__customer_sku_lock_scope.sql")) {
-                var migration = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                f.jdbc.execute(migration.replace("bike_inventory_lock", f.prefix + "inventory_lock")
-                        .replace("ck_lock_scope", f.prefix + "ck_lock_scope")
-                        .replace("ck_inventory_lock_owner_sku", f.prefix + "ck_inventory_lock_owner_sku"));
-            }
-            var service = new com.bike.server.lock.InventoryLockServiceImpl(f.lockMapper);
-            org.springframework.test.util.ReflectionTestUtils.setField(service, "guard", f.guard);
-            org.springframework.test.util.ReflectionTestUtils.setField(service, "skuInventory", f.inventory);
-            org.springframework.test.util.ReflectionTestUtils.setField(service, "lockRequests", f.session.getMapper(com.bike.server.lock.SkuLockMapper.class));
+            var service = customerLockService(f);
             f.addVehicle(103, 10);
             var request = new com.bike.server.lock.InventoryLockService.CustomerLockRequest("agent-red", 4, 2, "单独包装", 10L);
             java.util.function.Function<com.bike.server.lock.InventoryLockService.CustomerLockRequest,
@@ -55,6 +51,53 @@ class PiConversionMysqlTest {
             var pi = f.tx(() -> f.piConversion.convert(convert.apply(10)));
             assertThat(pi.getRemark()).isEqualTo("单独包装");
             assertThat(f.lockMapper.selectByNo(receipt.lockNo()).getConvertedQty()).isEqualTo(1);
+        }
+    }
+
+    private InventoryLockServiceImpl customerLockService(SkuCommitmentMysqlTest.Fixture f) throws Exception {
+        try (var stream = org.apache.ibatis.io.Resources.getResourceAsStream("db/migration/V72__customer_sku_lock_scope.sql")) {
+            var migration = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            f.jdbc.execute(migration.replace("bike_inventory_lock", f.prefix + "inventory_lock")
+                    .replace("ck_lock_scope", f.prefix + "ck_lock_scope")
+                    .replace("ck_inventory_lock_owner_sku", f.prefix + "ck_inventory_lock_owner_sku"));
+        }
+        var service = new com.bike.server.lock.InventoryLockServiceImpl(f.lockMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "guard", f.guard);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "skuInventory", f.inventory);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "lockRequests", f.session.getMapper(com.bike.server.lock.SkuLockMapper.class));
+        return service;
+    }
+
+    @Test void customerSubmitsTwoModelsTogetherAndRetriesTheSameBatch() throws Exception {
+        try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
+            var service = customerLockService(f);
+            var portal = org.mockito.Mockito.mock(CustomerPortalService.class);
+            org.mockito.Mockito.when(portal.getCompany()).thenReturn(new CustomerPortalService.Company(1, "客户"));
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "customerPortal", portal);
+            f.addVehicle(104, 12);
+            f.exec("UPDATE @vehicle SET model_id=5 WHERE id=104");
+            java.util.function.Function<CustomerLockBatchRequest, InventoryLockService.CustomerLockBatchReceipt> submit =
+                    request -> f.tx(() -> {
+                        var auth = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                                "customer", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_WEB_CUSTOMER")));
+                        auth.setDetails(new com.bike.server.auth.UserAuthRecord(7L, "customer", "", "CUSTOMER", null, null, true));
+                        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+                        return service.lockCustomerInventoryBatch(request);
+                    });
+            var cityBike = new CustomerLockItem(4, 10, 1);
+            var mountainBike = new CustomerLockItem(5, 12, 1);
+            var shortage = new CustomerLockBatchRequest("both", List.of(cityBike, new CustomerLockItem(5, 12, 2)), null);
+            code(() -> submit.apply(shortage), "INVENTORY_NOT_ENOUGH");
+            assertThat(f.scalar("SELECT COUNT(*) FROM @inventory_lock")).isZero();
+            assertThat(f.scalar("SELECT COUNT(*) FROM @sku_lock_request")).isZero();
+            var receipt = submit.apply(new CustomerLockBatchRequest("both", List.of(mountainBike, cityBike), null));
+            assertThat(receipt.locks()).hasSize(2);
+            assertThat(receipt.locks().getFirst().expireTime()).isEqualTo(receipt.locks().getLast().expireTime());
+            assertThat(receipt.locks().getFirst().lockNo()).isNotEqualTo(receipt.locks().getLast().lockNo());
+            assertThat(submit.apply(new CustomerLockBatchRequest("both", List.of(cityBike, mountainBike), null))).isEqualTo(receipt);
+            code(() -> submit.apply(shortage), "INVENTORY_LOCK_REQUEST_CONFLICT");
+            assertThat(f.scalar("SELECT COUNT(DISTINCT lock_request_id) FROM @inventory_lock")).isEqualTo(1);
+            assertThat(f.scalar("SELECT COUNT(*) FROM @inventory_lock WHERE customer_id=1")).isEqualTo(2);
         }
     }
 

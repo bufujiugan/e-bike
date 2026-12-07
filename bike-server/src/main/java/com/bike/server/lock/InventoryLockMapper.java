@@ -9,7 +9,7 @@ import java.util.List;
 public interface InventoryLockMapper {
     record CustomerLockRow(String lockNo, long expiresAtMillis) {}
     LocalDateTime selectDatabaseTime();
-    CustomerLockRow selectCustomerLock(@Param("lockRequestId") long lockRequestId);
+    List<CustomerLockRow> listCustomerLocks(@Param("lockRequestId") long lockRequestId);
     InventoryLockView selectByNo(@Param("lockNo") String lockNo);
     List<InventoryLockService.LockSkuOption> selectLockableSkus(@Param("modelId") long modelId);
     Integer lockModelForUpdate(@Param("modelId") long modelId);

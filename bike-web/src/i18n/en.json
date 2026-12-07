@@ -1,4 +1,8 @@
 {
+  "锁定所选车型（{count}）": "Lock selected models ({count})",
+  "提交锁单": "Submit inventory hold",
+  "锁单 {batchNo} 已提交，共 {count} 个车型。": "Hold {batchNo} submitted for {count} model(s).",
+  "同一车型只能选择一次": "Select each model only once.",
   "查看办理资料": "View processing details",
   "暂无可查看的关联 PI": "No linked PI is available to view",
   "已填写的办理信息": "Saved processing details",

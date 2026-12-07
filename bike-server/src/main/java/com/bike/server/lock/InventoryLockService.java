@@ -4,6 +4,10 @@ import com.bike.server.common.PageResponse;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import java.time.Instant;
 
 public interface InventoryLockService {
@@ -11,6 +15,7 @@ public interface InventoryLockService {
     PageResponse<InventoryLockView> list(Long agentId,long page,long pageSize);
     InventoryLockView create(InventoryLockCreateRequest request);
     CustomerLockReceipt lockCustomerInventory(CustomerLockRequest request);
+    CustomerLockBatchReceipt lockCustomerInventoryBatch(CustomerLockBatchRequest request);
     InventoryLockView release(long id,String reason);
     InventoryLockView convert(long id,int quantity);
     PageResponse<LegacyConversionAuditView> legacyConversions(long page,long pageSize);
@@ -31,4 +36,9 @@ public interface InventoryLockService {
         }
     }
     record CustomerLockReceipt(String lockNo, Instant expireTime) {}
+    record CustomerLockBatchReceipt(String batchNo, List<CustomerLockReceipt> locks) {}
+    record CustomerLockItem(@Positive long modelId, @Positive long skuId, @Positive int quantity) {}
+    record CustomerLockBatchRequest(@NotBlank @Size(max = 64) String requestId,
+                                    @NotEmpty @Size(max = 100) List<@NotNull @Valid CustomerLockItem> items,
+                                    @Size(max = 500) String customerRequirement) {}
 }
