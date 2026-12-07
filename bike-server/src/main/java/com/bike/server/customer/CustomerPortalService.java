@@ -27,7 +27,7 @@ public interface CustomerPortalService {
     record OrderRequest(@NotBlank @Pattern(regexp="[a-zA-Z0-9-]{16,64}") String requestId,
                         @Positive long modelId, @Min(1) @Max(100000) int quantity,
                         @FutureOrPresent LocalDate plannedShipDate, @Size(max=500) String remark) {}
-    record AccountRequest(@NotBlank @Pattern(regexp="[a-zA-Z0-9_.-]{3,64}") String username,
+    record AccountRequest(@NotBlank(message="请填写登录账号") @Size(max=64, message="登录账号最多64个字符") String username,
                           @NotBlank @Size(min=8,max=72) String password,
                           @NotBlank @Size(max=100) String displayName, @Positive Long customerId,
                           @Size(max=150) String companyName) {}
