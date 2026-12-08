@@ -1,4 +1,8 @@
 {
+  "请联系有办理权限的经办人。": "Ask an authorized operator to complete this step.",
+  "请由仓库人员在 PDA 扫码完成实际出库。": "Warehouse staff complete dispatch by scanning the vehicles with the PDA.",
+  "上传收款水单": "Upload payment receipt",
+  "办理合同与订单确认": "Review contract and confirm order",
   "跟进订单确认、出库和后续履约": "Follow orders through confirmation, dispatch and fulfillment",
   "按订单号或客户名称查询已办结的销售订单": "Find completed sales orders by order number or customer name",
   "已出库，履约中": "Dispatched, fulfillment in progress",

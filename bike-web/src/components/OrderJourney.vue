@@ -41,6 +41,8 @@ const hasLinkedPi = computed(() => (contractPreparation.value?.hasLinkedPi ?? or
 const canViewLinkedPi = computed(() => hasLinkedPi.value && hasPermission(props.context, 'PI_READ'))
 let version = 0
 const internal = computed(() => !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR'))
+const contractSection = ref<HTMLElement>()
+const transportForm = ref<{ $el: HTMLElement }>()
 const editingTransport = ref(false)
 const transportArrangement = ref<TransportArrangement | null>(null)
 const transportRemark = ref('')
@@ -142,10 +144,18 @@ async function viewPiDetail() {
   }
 }
 function toggleContract() { showContract.value = !showContract.value; contractOpened.value = true }
-function openTransportEditor() {
+async function openContractSection() {
+  await nextTick()
+  contractSection.value?.scrollIntoView({ block: 'center' })
+  contractSection.value?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+async function openTransportEditor() {
   transportArrangement.value = order.value.transportArrangement ?? null
   transportRemark.value = order.value.transportRemark ?? ''
   editingTransport.value = true
+  await nextTick()
+  transportForm.value?.$el.scrollIntoView({ block: 'center' })
+  transportForm.value?.$el.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
 }
 async function saveTransport() {
   if (!canEditTransport.value || saving.value) return
@@ -187,9 +197,9 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         </div>
         <ol v-if="journeyStages.length" class="journey-stages" :aria-label='tr("订单办理进度")'><li v-for="(step, index) in journeyStages" :key="step.title" :class="step.state" :aria-current="step.state === 'current' ? 'step' : undefined"><span><AppIcon v-if="step.state === 'done'" name="check" /><template v-else>{{ index + 1 }}</template></span><strong>{{ tr(step.title) }}</strong></li></ol>
         <div class="journey-counts"><div>{{ tr("订购数量") }}<strong>{{ order.orderQty }} {{ tr("台") }}</strong></div><div>{{ tr("已出库") }}<strong>{{ order.shippedQty }} {{ tr("台") }}</strong></div><div>{{ tr("未出库") }}<strong>{{ Math.max(0, order.orderQty - order.shippedQty) }} {{ tr("台") }}</strong></div><div>{{ tr("库存占用") }}<strong>{{ tr(reservationLabel(order.reservationStatus)) }}</strong></div></div>
-        <DomesticOrderFulfillment v-if="showDomesticFulfillment" :key="order.id" :order="order" :context="context" />
+        <DomesticOrderFulfillment v-if="showDomesticFulfillment" :key="order.id" :order="order" :context="context" @contract="openContractSection" @transport="openTransportEditor" />
         <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
-        <el-alert :title="nextStep" type="info" :closable="false" show-icon />
+        <el-alert v-if="!showDomesticFulfillment || !active" :title="nextStep" type="info" :closable="false" show-icon />
         <el-alert v-if="order.status === 'CANCELLED' && order.remark?.startsWith('自动取消：')" :title='tr("订单已自动取消")' :description="order.remark" type="warning" :closable="false" show-icon />
         <section v-if="active && !salesType" class="journey-step-card" :aria-label='tr("选择销售类型")'>
           <h3>{{ tr("选择销售类型") }}</h3>
@@ -206,7 +216,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
           <el-radio-group v-if="salesType === 'EUROPE'" v-model="europeTradeType" :aria-label='tr("欧洲贸易类型")'><el-radio-button value="DOMESTIC">{{ tr("欧洲内销") }}</el-radio-button><el-radio-button value="EXPORT">{{ tr("欧洲外销") }}</el-radio-button></el-radio-group>
           <div class="journey-actions"><el-button v-if="hasPermission(context, 'PI_WRITE')" type="primary" @click="continuePi">{{ tr("前往生成 PI 并关联本订单") }}</el-button></div>
         </section>
-        <section v-else-if="salesType === 'DOMESTIC' && beforeConfirm" class="journey-step-card">
+        <section ref="contractSection" v-else-if="salesType === 'DOMESTIC' && beforeConfirm" class="journey-step-card">
           <h3>{{ tr("第一步：生成购销合同，再确认订单") }}</h3>
           <el-alert v-if="contractError" :title="tr(contractError)" type="error" :closable="false"><el-button text @click="load">{{ tr("重试") }}</el-button></el-alert>
           <el-alert v-else-if="contractPreparation && !contractPreparation.available" :title="contractPreparation.reason || tr('当前订单不适用购销合同')" type="info" :closable="false" />
@@ -249,7 +259,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
           <el-descriptions-item :label="order.status === 'CANCELLED' ? tr('取消说明 / 备注') : tr('备注')">{{ order.remark || '—' }}</el-descriptions-item>
           <el-descriptions-item :label='tr("创建 / 修改")'>{{ time(order.createdAt) }} / {{ time(order.updatedAt) }}</el-descriptions-item>
         </el-descriptions>
-        <el-form v-if="canEditTransport && editingTransport" class="journey-transport-form" label-position="top"
+        <el-form ref="transportForm" v-if="canEditTransport && editingTransport" class="journey-transport-form" label-position="top"
           :disabled="saving" @submit.prevent="saveTransport">
           <OrderTransportFields v-model:arrangement="transportArrangement" v-model:remark="transportRemark" />
           <el-button native-type="submit" type="primary" :loading="saving">{{ tr("保存运输信息") }}</el-button>
