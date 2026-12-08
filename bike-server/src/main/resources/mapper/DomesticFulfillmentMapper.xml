@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bike.server.order.DomesticFulfillmentMapper">
+  <select id="listCompletedSteps" resultType="string">
+    SELECT step_code FROM bike_domestic_order_step WHERE order_id=#{orderId}
+  </select>
+  <select id="listWaybills" resultType="com.bike.server.order.DomesticFulfillmentService$Waybill">
+    SELECT carrier, tracking_no FROM bike_domestic_order_waybill WHERE order_id=#{orderId} ORDER BY created_at,carrier,tracking_no
+  </select>
+  <select id="listReceipts" resultType="com.bike.server.order.DomesticFulfillmentService$Receipt">
+    SELECT r.id,f.file_name,f.created_by FROM bike_domestic_order_receipt r JOIN bike_file_upload f ON f.object_key=r.object_key
+    WHERE r.order_id=#{orderId} ORDER BY f.created_at,r.id
+  </select>
+  <select id="selectReceipt" resultType="com.bike.server.order.DomesticFulfillmentMapper$StoredReceipt">
+    SELECT f.file_name,r.object_key,f.content_type,f.file_size,r.sha256,f.created_by
+    FROM bike_domestic_order_receipt r JOIN bike_file_upload f ON f.object_key=r.object_key
+    WHERE r.order_id=#{orderId} AND r.id=#{receiptId}
+  </select>
+  <insert id="insertStep">
+    INSERT INTO bike_domestic_order_step(order_id,step_code,completed_by) VALUES(#{orderId},#{stepCode},#{operatorId})
+  </insert>
+  <insert id="insertWaybill">
+    INSERT INTO bike_domestic_order_waybill(order_id,carrier,tracking_no,created_by)
+    VALUES(#{orderId},#{waybill.carrier},#{waybill.trackingNo},#{operatorId})
+    ON DUPLICATE KEY UPDATE tracking_no=bike_domestic_order_waybill.tracking_no
+  </insert>
+  <select id="existsReceipt" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM bike_domestic_order_receipt WHERE order_id=#{orderId} AND sha256=#{sha256})
+  </select>
+  <insert id="insertReceipt">
+    INSERT INTO bike_domestic_order_receipt(id,order_id,object_key,sha256) VALUES(#{receiptId},#{orderId},#{objectKey},#{sha256})
+  </insert>
+</mapper>

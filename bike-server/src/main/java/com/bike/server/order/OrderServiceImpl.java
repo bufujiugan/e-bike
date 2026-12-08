@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderServiceImpl implements OrderService {
     @org.springframework.beans.factory.annotation.Autowired private com.bike.server.common.CustomerScopeAccess customerScope;
+    @Autowired private com.bike.server.pi.PiWorkflowService piWorkflow;
     private final OrderMapper orderMapper;
     @Autowired private com.bike.server.pi.PiPurchaseContractService purchaseContracts;
     @Autowired private OrderContractMapper contractLinks;
@@ -27,6 +28,7 @@ public class OrderServiceImpl implements OrderService {
     public OrderServiceImpl(OrderMapper orderMapper) { this.orderMapper = orderMapper; }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<SalesOrderView> list(String keyword, String status, String salesTypes, long page, long pageSize) {
         requireOrderRead();
         customerScope.lockForBusiness();
@@ -37,10 +39,12 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException("AGENT_NOT_BOUND", "当前账号未绑定所属客户");
         }
         var types = SalesType.filter(salesTypes);
-        var records = orderMapper.selectPage(normalized, status, agentId, types, (p - 1) * size, size);
+        var completedPiIds = status != null && status.contains("FULFILLMENT_")
+                ? piWorkflow.listCompletedOrderPiIds(agentId, normalized) : java.util.List.<Long>of();
+        var records = orderMapper.selectPage(normalized, status, agentId, types, (p - 1) * size, size, completedPiIds);
         if (!canReadOrderOperations()) records.forEach(order -> order.setTransportRemark(null));
         records.forEach(OrderServiceImpl::redactReservationForAgent);
-        return new PageResponse<>(records, p, size, orderMapper.count(normalized, status, agentId, types));
+        return new PageResponse<>(records, p, size, orderMapper.count(normalized, status, agentId, types, completedPiIds));
     }
 
     @Override

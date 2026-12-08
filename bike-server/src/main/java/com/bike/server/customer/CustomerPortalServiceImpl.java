@@ -120,7 +120,16 @@ public class CustomerPortalServiceImpl implements CustomerPortalService {
     public List<InventoryLockNotice> listUnreadInventoryLocks() {
         requireStaff();
         CurrentOperator.requirePermission("AGENT_LOCK_WRITE");
-        return mapper.selectUnreadInventoryLocks(CurrentOperator.id(), CurrentOperator.customerScopeUserId());
+        var rows = mapper.selectUnreadInventoryLocks(CurrentOperator.id(), CurrentOperator.customerScopeUserId());
+        var batches = rows.stream().collect(java.util.stream.Collectors.groupingBy(
+                CustomerPortalMapper.UnreadLockLine::requestId, java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        return batches.values().stream().map(batch -> {
+            var first = batch.getFirst();
+            var lines = batch.stream().map(row -> new InventoryLockLine(row.id(), row.lockNo(), row.modelName(),
+                    row.skuCode(), row.remainingQty())).toList();
+            return new InventoryLockNotice(first.id(), first.lockNo(), first.customerName(), first.modelName(),
+                    first.remainingQty(), first.expireTime(), first.createdAt(), "LB" + first.requestId(), lines);
+        }).toList();
     }
 
     @Override

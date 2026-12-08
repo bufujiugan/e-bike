@@ -8,6 +8,12 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface PiMapper {
+    List<PiView> selectFilteredCompletionCandidates(@Param("keyword") String keyword, @Param("status") String status,
+            @Param("agentId") Long agentId, @Param("warehouseId") Long warehouseId, @Param("tradeType") String tradeType,
+            @Param("salesChannel") String salesChannel, @Param("includeLegacy") boolean includeLegacy,
+            @Param("filters") PiListCriteria filters);
+    List<PiView> selectOrderCompletionCandidates(@Param("agentId") Long agentId, @Param("keyword") String keyword);
+
     List<PiView> selectFilteredPage(@Param("keyword") String keyword, @Param("status") String status,
             @Param("agentId") Long agentId, @Param("warehouseId") Long warehouseId, @Param("tradeType") String tradeType,
             @Param("salesChannel") String salesChannel, @Param("includeLegacy") boolean includeLegacy,

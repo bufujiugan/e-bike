@@ -31,7 +31,7 @@ const steps = computed(() => [
   { key:'tasks', title:'生产单', detail:'建单 · 扫码 · 打印 · 入库', allowed:productionRead.value },
   { key:'prints', title:'打印队列', detail:'标签与补打', allowed:productionRead.value },
   { key:'inventory', title:'库存与锁定', detail:'核对库存 · 为客户锁定', allowed:!hasRole(props.context,'PDA_OPERATOR') && hasAnyPermission(props.context,['INVENTORY_READ','AGENT_INVENTORY_READ']) },
-  { key:'in-progress', title:'正在进行', detail:'跟进待确认和待出库的订单', allowed:hasPermission(props.context,'ORDER_READ') },
+  { key:'in-progress', title:'正在进行', detail:'跟进订单确认、出库和后续履约', allowed:hasPermission(props.context,'ORDER_READ') },
   { key:'completed', title:'已完成', detail:'查看订单详情和出库记录', allowed:hasPermission(props.context,'ORDER_READ') },
   { key:'cancelled', title:'已作废', detail:'查询已作废的订单和 PI', allowed:hasPermission(props.context,'ORDER_READ') || canReadCancelledPis.value },
   // 操作指南和历史链接仍可直接打开原有办理页面。
@@ -169,7 +169,7 @@ onUnmounted(() => window.removeEventListener('popstate',syncStage))
       <FulfillmentQueue v-if="hasPermission(context, 'ORDER_READ') && (!canReadCancelledPis || cancelledSection === 'orders')" kind="orders" order-scope="cancelled" :context="context" :refresh-key="refreshKey" @order="emit('order',$event)" />
       <PiWorkspace v-else-if="canReadCancelledPis" :context="context" :allow-create="false" cancelled-only />
     </section>
-    <CompletedOrdersPage :context="context" v-else-if="stage === 'completed'" prefer-pi-details @navigate="navigate" />
+    <CompletedOrdersPage :refresh-key="refreshKey" :context="context" v-else-if="stage === 'completed'" :open-order-journey="orderNo => emit('order', orderNo)" />
     <FulfillmentQueue v-else-if="stage === 'locks' || stage === 'orders' || stage === 'in-progress'" :key="stage" :kind="stage === 'locks' ? 'locks' : 'orders'" :order-scope="stage === 'in-progress' ? 'active' : undefined" :context="context" :refresh-key="refreshKey" @convert="emit('convert',$event)" @order="emit('order',$event)" />
     <PiWorkspace v-else-if="stage === 'pis'" :context="context" :allow-create="false" generic-entry @navigate="navigate" />
     </template>

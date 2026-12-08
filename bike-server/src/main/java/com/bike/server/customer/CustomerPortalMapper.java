@@ -24,7 +24,9 @@ public interface CustomerPortalMapper {
     List<Order> selectUnreadOrders(@Param("userId") long userId, @Param("scopeUserId") Long scopeUserId);
     int countSubmission(@Param("orderId") long orderId);
     int insertAcknowledgement(@Param("orderId") long orderId, @Param("userId") long userId);
-    List<InventoryLockNotice> selectUnreadInventoryLocks(@Param("userId") long userId, @Param("scopeUserId") Long scopeUserId);
+    record UnreadLockLine(long id, String lockNo, String customerName, String modelName, int remainingQty,
+                          java.time.LocalDateTime expireTime, java.time.LocalDateTime createdAt, long requestId, String skuCode) {}
+    List<UnreadLockLine> selectUnreadInventoryLocks(@Param("userId") long userId, @Param("scopeUserId") Long scopeUserId);
     Long selectActiveCustomerInventoryLock(@Param("lockId") long lockId, @Param("scopeUserId") Long scopeUserId);
     int insertInventoryLockAcknowledgement(@Param("lockId") long lockId, @Param("userId") long userId);
 }

@@ -22,6 +22,19 @@ public class PiWorkflowServiceImpl implements PiWorkflowService {
     public PiWorkflowServiceImpl(PiMapper pis,PiWorkflowMapper mapper,OperationLogMapper logs,ObjectMapper json) {
         this.pis=pis;this.mapper=mapper;this.logs=logs;this.json=json;
     }
+    @Override
+    public List<Long> listCompletedOrderPiIds(Long agentId, String orderKeyword) {
+        return completedPiIds(pis.selectOrderCompletionCandidates(agentId, orderKeyword));
+    }
+
+    @Override
+    public List<Long> completedPiIds(List<PiView> candidates) {
+        // 人工流程允许并行办理，且收款或出库可能撤回。终点记录只作预筛，办理页的有效步骤决定是否全部完成。
+        return candidates.stream()
+                .filter(pi -> effectiveSteps(pi, records(pi)).stream().allMatch(step -> "COMPLETED".equals(step.status())))
+                .map(PiView::getId).toList();
+    }
+
     @Override @Transactional(readOnly=true)
     public PiWorkflowView get(long piId) {
         CurrentOperator.requireWebAccess();CurrentOperator.requirePermission("PI_READ");

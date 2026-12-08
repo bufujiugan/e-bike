@@ -64,26 +64,35 @@
       AND EXISTS(SELECT 1 FROM bike_user_customer_scope s WHERE s.customer_id=l.customer_id AND s.user_id=#{scopeUserId})
     </if>
   </sql>
-  <select id="selectUnreadInventoryLocks" resultType="com.bike.server.customer.CustomerPortalService$InventoryLockNotice">
+  <sql id="unreadInventoryLock">
+    NOT EXISTS(SELECT 1 FROM bike_operation_log r WHERE r.business_type='CUSTOMER_LOCK_READ'
+      AND r.business_id=CAST(l.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AND r.operator_id=#{userId})
+  </sql>
+  <select id="selectUnreadInventoryLocks" resultType="com.bike.server.customer.CustomerPortalMapper$UnreadLockLine">
+    WITH unread_batches AS (
+      SELECT l.lock_request_id FROM bike_inventory_lock l
+      WHERE <include refid="activeCustomerInventoryLock"/> AND <include refid="unreadInventoryLock"/>
+      GROUP BY l.lock_request_id ORDER BY MIN(l.created_at),l.lock_request_id LIMIT 50
+    )
     SELECT l.id, l.lock_no, COALESCE(c.customer_name,a.agent_name) customer_name, m.model_name,
-           l.lock_qty-l.released_qty-l.converted_qty remaining_qty, l.expire_time, l.created_at
-    FROM bike_inventory_lock l JOIN bike_product_model m ON m.id=l.product_model_id
+           l.lock_qty-l.released_qty-l.converted_qty remaining_qty, l.expire_time, l.created_at,
+           l.lock_request_id request_id, s.sku_code
+    FROM unread_batches b JOIN bike_inventory_lock l ON l.lock_request_id=b.lock_request_id
+    JOIN bike_product_model m ON m.id=l.product_model_id
+    LEFT JOIN bike_production_sku s ON s.id=l.sku_id
     LEFT JOIN bike_customer c ON c.id=l.customer_id
     LEFT JOIN bike_agent a ON a.id=l.agent_id
     WHERE <include refid="activeCustomerInventoryLock"/>
-      AND NOT EXISTS(SELECT 1 FROM bike_operation_log r WHERE r.business_type='CUSTOMER_LOCK_READ'
-                     AND r.business_id=CAST(l.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
-                     AND r.operator_id=#{userId})
-    ORDER BY l.created_at, l.id LIMIT 50
+    ORDER BY l.created_at,l.id
   </select>
   <select id="selectActiveCustomerInventoryLock" resultType="long">
     SELECT l.id FROM bike_inventory_lock l WHERE l.id=#{lockId} AND <include refid="activeCustomerInventoryLock"/>
   </select>
   <insert id="insertInventoryLockAcknowledgement">
     INSERT INTO bike_operation_log(business_type,business_id,action,operator_id)
-    SELECT 'CUSTOMER_LOCK_READ',#{lockId},'已读客户锁定提醒',#{userId}
-    WHERE NOT EXISTS(SELECT 1 FROM bike_operation_log WHERE business_type='CUSTOMER_LOCK_READ'
-                     AND business_id=CAST(#{lockId} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
-                     AND operator_id=#{userId})
+    SELECT 'CUSTOMER_LOCK_READ',l.id,'已读客户锁定提醒',#{userId}
+    FROM bike_inventory_lock origin JOIN bike_inventory_lock l ON l.lock_request_id=origin.lock_request_id
+      AND l.customer_id &lt;=&gt; origin.customer_id AND l.agent_id &lt;=&gt; origin.agent_id
+    WHERE origin.id=#{lockId} AND <include refid="unreadInventoryLock"/>
   </insert>
 </mapper>

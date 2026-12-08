@@ -29,6 +29,7 @@ public class PiServiceImpl implements PiService {
     private static final Set<String> PI_STATUSES = Set.of("DRAFT", "CONFIRMED", "RELEASED", "CANCELLED", "SUPERSEDED");
     private static final Set<String> PAYMENT_STATUSES = Set.of("UNPAID", "PARTIAL", "DEPOSIT_MET", "PAID");
     @org.springframework.beans.factory.annotation.Autowired private PiBusinessService business;
+    @org.springframework.beans.factory.annotation.Autowired private PiWorkflowService workflow;
     private final PiMapper mapper;
     private final PiDocumentService documents;
     private final OperationLogMapper logs;
@@ -131,6 +132,11 @@ public class PiServiceImpl implements PiService {
         long size = Math.min(100, Math.max(1, pageSize));
         String query = normalize(keyword), state = upper(status);
         boolean includeLegacy = "CZECH_PI".equals(channel);
+        if (criteria.fulfillmentCompleted() != null || criteria.dailyMonthStart() != null) {
+            var candidates = mapper.selectFilteredCompletionCandidates(query, state, agent, warehouseId, trade, channel,
+                    includeLegacy, criteria);
+            criteria = criteria.withCompletedPiIds(workflow.completedPiIds(candidates));
+        }
         var records = mapper.selectFilteredPage(query, state, agent, warehouseId, trade, channel, includeLegacy,
                 criteria, (currentPage - 1) * size, size);
         records.forEach(pi -> { enrichFulfillment(pi); redactFinance(pi); });

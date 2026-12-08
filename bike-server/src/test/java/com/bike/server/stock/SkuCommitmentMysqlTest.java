@@ -288,6 +288,7 @@ class SkuCommitmentMysqlTest {
         final SqlSessionTemplate session;
         final com.bike.server.notification.DispatchNotificationService dispatchNotifications;
         final SkuLockService locks;
+        final DomesticSkuOrderServiceImpl skuOrderService;
         final LockOrderService conversion;
         final StockServiceImpl stock;
         final OrderReservationService renew;
@@ -303,7 +304,7 @@ class SkuCommitmentMysqlTest {
         Fixture(boolean withPi) throws Exception {
             var config=new Configuration(new Environment("sku-commitment",new SpringManagedTransactionFactory(),source));
             config.setMapUnderscoreToCamelCase(true);
-            for(String name:List.of("InventoryPolicyMapper","AuditPolicyMapper","AgentModelAccessMapper","InventoryLockMapper","SkuLockMapper","SkuInventoryMapper","OrderMapper","OrderReservationMapper","DomesticSkuOrderMapper","ProductionMapper","VehicleMapper","StockMapper","OperationLogMapper","ModuleMapper","DashboardMapper","PiMapper","PiSeriesMapper","PiShipmentMapper","PiDispatchMapper","PiLogisticsMapper","PiQuantityMapper","PiWarehouseProjectionFixtureMapper","PiBusinessMapper","PaymentPriorityMapper","PaymentPrioritySqlFixture","DispatchNotificationMapper","DispatchNotificationSchemaMapper","CustomerScopeMapper"))
+            for(String name:List.of("InventoryPolicyMapper","AuditPolicyMapper","AgentModelAccessMapper","InventoryLockMapper","SkuLockMapper","SkuInventoryMapper","OrderMapper","OrderReservationMapper","DomesticSkuOrderMapper","ProductionMapper","VehicleMapper","StockMapper","OperationLogMapper","ModuleMapper","DashboardMapper","PiMapper","PiSeriesMapper","PiShipmentMapper","PiDispatchMapper","PiLogisticsMapper","PiQuantityMapper","PiWarehouseProjectionFixtureMapper","PiBusinessMapper","PaymentPriorityMapper","PaymentPrioritySqlFixture","DispatchNotificationMapper","DispatchNotificationSchemaMapper","CustomerScopeMapper","CustomerPortalMapper"))
                 try(var input=Resources.getResourceAsStream("mapper/"+name+".xml")) {
                     var xml=new String(input.readAllBytes(),StandardCharsets.UTF_8).replace("bike_",prefix)
                             .replace("CONSTRAINT fk_dispatch_notice_", "CONSTRAINT " + prefix + "fk_dispatch_notice_");
@@ -322,7 +323,7 @@ class SkuCommitmentMysqlTest {
             var lockBatchService = new SkuLockBatchService(session.getMapper(SkuLockMapper.class));
             ReflectionTestUtils.setField(conversion,"lockBatches",lockBatchService);
             var skuOrderMapper = session.getMapper(DomesticSkuOrderMapper.class);
-            var skuOrderService = new DomesticSkuOrderServiceImpl(
+            skuOrderService = new DomesticSkuOrderServiceImpl(
                     skuOrderMapper,orders,reservations,lockMapper,inventory,session.getMapper(SkuLockMapper.class),guard,
                     mock(CustomerScopeAccess.class),mock(SystemConfigMapper.class),json,true);
             ReflectionTestUtils.setField(skuOrderService,"lockBatches",lockBatchService);

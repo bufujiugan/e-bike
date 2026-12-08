@@ -133,12 +133,23 @@ class SalesDocumentRoutingMysqlTest {
             assertThat(modules.selectRowsPage("orders", null, columns, "so-rt", "创建时间", 0, 1, false,
                     domesticTab, "SELLER_ARRANGED", "SHIPPED")).singleElement().satisfies(row -> {
                 assertThat(row.get("订单号")).isEqualTo("SO-RT-DOMESTIC");
-                assertThat(row.get("状态")).isEqualTo("已完成");
+                assertThat(row.get("状态")).isEqualTo("已出库，履约中");
             });
             assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, null, "SHIPPED")).isOne();
             assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, null, "CANCELLED")).isOne();
             assertThat(modules.countRows("orders", null, columns, "so-rt", false, domesticTab, "SELLER_ARRANGED", "CANCELLED")).isZero();
 
+            orders.updateStatus(factory, "SHIPPED");
+            assertThat(orders.count("SO-RT-FACTORY","FULFILLMENT_PENDING",null,null)).isOne();
+            assertThat(orders.count("SO-RT-FACTORY","FULFILLMENT_COMPLETE",null,null)).isZero();
+            try (var sql = session.getConnection().createStatement()) {
+                sql.executeUpdate("UPDATE bike_factory_sales_order SET steps_json=JSON_OBJECT('CONTRACT',JSON_OBJECT(),"
+                        + "'PREPARATION',JSON_OBJECT(),'COLLECTION',JSON_OBJECT(),'PICKUP',JSON_OBJECT(),'CLOSED',JSON_OBJECT()) WHERE id=9101");
+            }
+            session.clearCache();
+            assertThat(orders.count("SO-RT-FACTORY","FULFILLMENT_COMPLETE",null,null)).isOne();
+            assertThat(orders.count("SO-RT-FACTORY","FULFILLMENT_PENDING",null,null)).isZero();
+            assertThat(orders.count("SO-RT-EXPORT","FULFILLMENT_COMPLETE",null,null)).isOne();
             session.rollback();
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();

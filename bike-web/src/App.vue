@@ -450,7 +450,7 @@ const linkedLockNo = ref('')
 const linkedOrdersPage = ref(1)
 const linkedOrdersTotal = ref(0)
 const linkedOrders = ref<Array<{id:number; orderNo:string; customerName:string; orderQty:number; sourceConvertedQty?:number; shippedQty:number; status:string; reservationExpiresAt:string | null; reservationStatus?:ReservationStatus | null}>>([])
-const orderStateNames: Record<string,string> = {DRAFT:'草稿',PENDING:'待确认',CONFIRMED:'待出库',PARTIAL_SHIPPED:'部分出库',SHIPPED:'已完成',CANCELLED:'已作废',CLOSED:'已关闭'}
+const orderStateNames: Record<string,string> = {DRAFT:'草稿',PENDING:'待确认',CONFIRMED:'待出库',PARTIAL_SHIPPED:'部分出库',SHIPPED:'已全部出库',CANCELLED:'已作废',CLOSED:'已关闭'}
 async function loadLinkedOrders() {
   linkedOrdersLoading.value=true
   try {
@@ -476,7 +476,7 @@ function locateLinkedOrder(orderNo: string) {
   linkedOrdersVisible.value = false
   journeyOrderNo.value = orderNo
 }
-const lockOrderForm = reactive({ lockId: 0, lockNo: '', quantity: 1, remaining: 1, fixedCustomer: false, customerRequirement: '', modelName: '', skuCode: '', customerId: null as number | null, agentId: null as number | null, plannedShipDate: '', requestId: '', salesType: '' as '' | SalesType, europeTradeType: 'EXPORT' as 'DOMESTIC' | 'EXPORT' })
+const lockOrderForm = reactive({ lockId: 0, lockNo: '', batchNo: '', quantity: 1, remaining: 1, fixedCustomer: false, customerRequirement: '', modelName: '', skuCode: '', customerId: null as number | null, agentId: null as number | null, plannedShipDate: '', requestId: '', salesType: '' as '' | SalesType, europeTradeType: 'EXPORT' as 'DOMESTIC' | 'EXPORT' })
 const boundLockSku = ref<PiLockOption>()
 const modelSkuOptions = ref<PiLockOption[]>([])
 const chosenModelSkuId = ref<number>()
@@ -1187,9 +1187,9 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
       }
       const customers = await axios.get('/api/master/customers', authConfig())
       masterOptions.customers = customers.data.data.filter((customer: {status: string}) => customer.status === 'ENABLED')
-      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), modelName: lock.modelName, customerRequirement: lock.customerRequirement || (!lock.skuId && lock.lockRequestId ? lock.remark || '' : ''), skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
-      boundLockSku.value = lock.customerSkuLock ? { ...lock, modelId: lock.productModelId, remainingQty: remaining, lockRequestId: null } : undefined
-      hasBatchLockSelection.value = !lock.customerSkuLock && Boolean(lock.skuCode) && lock.lockRequestId != null
+      Object.assign(lockOrderForm, { lockId: lock.id, lockNo: lock.lockNo, batchNo: lock.customerSkuLock && lock.wholeBatchId ? 'LB' + lock.wholeBatchId : '', quantity: remaining, remaining, fixedCustomer: Boolean(lock.customerId), modelName: lock.modelName, customerRequirement: lock.customerRequirement || (!lock.skuId && lock.lockRequestId ? lock.remark || '' : ''), skuCode: lock.skuCode ?? '', customerId: lock.customerId ?? null, agentId: lock.agentId ?? null, plannedShipDate: '', requestId: createUuid(), salesType: '', europeTradeType: 'EXPORT' })
+      boundLockSku.value = lock.customerSkuLock && lock.wholeBatchId == null ? { ...lock, modelId: lock.productModelId, remainingQty: remaining, lockRequestId: null } : undefined
+      hasBatchLockSelection.value = lock.wholeBatchId != null
       lockSourceOptions.value = []
       lockSourceChoice.value = undefined
       selectedLockSources.value = lock.skuCode && !hasBatchLockSelection.value
@@ -1203,7 +1203,7 @@ async function changeInventoryLock(row: string[], action: 'release' | 'convert')
           }
         } else void loadLockSourceOptions()
       }
-      return true
+      return lockOrderVisible.value && lockOrderForm.lockId === lock.id && (!hasBatchLockSelection.value || validLockSources.value)
     }
     await loadModule(activeView.value)
   } catch (error) {
@@ -1570,12 +1570,12 @@ async function submitPrimaryAction() {
         <template #row-actions="{ row }">
           <button v-if="activeView === 'users' && isSuperAdmin(authContext)" type="button" class="row-action" @click="openUserPasswordDialog(row)">{{ tr("修改密码") }}</button>
           <button v-if="canOpenCustomerProfiles" type="button" class="row-action" @click="customerProfiles?.openForCustomer(row[0], row[1])">{{ tr("PI 商务资料") }}</button>
-          <button v-if="activeView === 'orders'" class="row-action" @click="journeyOrderNo = row[0]">{{ tr("订单办理") }}</button><button v-if="['inventory-locks', 'agent-locks', 'agent-dashboard'].includes(activeView) && hasPermission(authContext, 'ORDER_READ')" class="row-action" @click="openLinkedOrders(row)">{{ tr("关联订单") }}</button><button v-if="activeView === 'orders' && canRenewOrderReservation(row)" class="row-action" @click="manageOrderReservation(row, 'renew')">{{ ['FULFILLED', '已履约'].includes(row[9]) ? tr('续占用以撤销出库') : tr('重新占用') }}</button><button v-if="activeView === 'orders' && canWriteActiveModule && ['PARTIAL_SHIPPED', '部分出库'].includes(row[6])" class="row-action" @click="manageOrderReservation(row, 'close')">{{ tr("关闭剩余") }}</button><button v-if="activeView === 'agents' && isSuperAdmin(authContext)" class="row-action" @click="editAgentAccess(row)">{{ tr("车型授权") }}</button><CustomerScopeEditor v-if="activeView === 'users' && hasPermission(authContext, 'CUSTOMER_SCOPE_MANAGE') && ['WEB_ADMIN', 'WEB_OPERATOR'].includes(row[2])" :username="row[0]" /><button v-if="!(activeView === 'users' && row[2] === 'CUSTOMER')" class="row-action" @click="openRowAction(row)">{{ activeView === 'orders' && ((row[7] && row[7] !== '-') || !['DRAFT','PENDING','草稿','待确认'].includes(row[6])) ? tr('查看详情') : tr(rowActionLabel) }}</button><button v-if="canWriteActiveModule && ['users', 'roles', 'workstations', 'locations'].includes(activeView)" class="row-action" @click="toggleSystemStatus(row)">{{ row[activeView === 'locations' ? 4 : 3] === '启用' ? tr('停用') : tr('启用') }}</button><button v-if="canWriteActiveModule && activeView === 'orders' && !['SHIPPED', 'PARTIAL_SHIPPED', 'CANCELLED', 'CLOSED', '已完成', '部分出库', '已作废', '已关闭'].includes(row[6])" class="row-action danger-action" @click="changeOrderStatus(row, 'cancel')">{{ tr("作废") }}</button><button v-if="canReleaseInventoryLock && ['锁定中', '部分转订单', 'LOCKED', 'PARTIAL_CONVERTED'].includes(row[7])" class="row-action" @click="changeInventoryLock(row, 'release')">{{ tr("释放") }}</button><button v-if="canWriteActiveModule && ['inventory-locks', 'agent-locks'].includes(activeView) && ['锁定中', '部分转订单', 'LOCKED', 'PARTIAL_CONVERTED'].includes(row[7]) && canConvertLock && Number(row[3]) - Number(row[4]) - Number(row[5]) > 0" class="row-action" @click="changeInventoryLock(row, 'convert')">{{ tr("转订单 / PI") }}</button><button v-if="canWriteActiveModule && ['stock-in', 'stock-out'].includes(activeView) && ['已完成', 'COMPLETED'].includes(row[6])" class="row-action danger-action" @click="cancelStockRecord(row)">{{ tr("撤销") }}</button></template>
+          <button v-if="activeView === 'orders'" class="row-action" @click="journeyOrderNo = row[0]">{{ tr("订单办理") }}</button><button v-if="['inventory-locks', 'agent-locks', 'agent-dashboard'].includes(activeView) && hasPermission(authContext, 'ORDER_READ')" class="row-action" @click="openLinkedOrders(row)">{{ tr("关联订单") }}</button><button v-if="activeView === 'orders' && canRenewOrderReservation(row)" class="row-action" @click="manageOrderReservation(row, 'renew')">{{ ['FULFILLED', '已履约'].includes(row[9]) ? tr('续占用以撤销出库') : tr('重新占用') }}</button><button v-if="activeView === 'orders' && canWriteActiveModule && ['PARTIAL_SHIPPED', '部分出库'].includes(row[6])" class="row-action" @click="manageOrderReservation(row, 'close')">{{ tr("关闭剩余") }}</button><button v-if="activeView === 'agents' && isSuperAdmin(authContext)" class="row-action" @click="editAgentAccess(row)">{{ tr("车型授权") }}</button><CustomerScopeEditor v-if="activeView === 'users' && hasPermission(authContext, 'CUSTOMER_SCOPE_MANAGE') && ['WEB_ADMIN', 'WEB_OPERATOR'].includes(row[2])" :username="row[0]" /><button v-if="!(activeView === 'users' && row[2] === 'CUSTOMER')" class="row-action" @click="openRowAction(row)">{{ activeView === 'orders' && ((row[7] && row[7] !== '-') || !['DRAFT','PENDING','草稿','待确认'].includes(row[6])) ? tr('查看详情') : tr(rowActionLabel) }}</button><button v-if="canWriteActiveModule && ['users', 'roles', 'workstations', 'locations'].includes(activeView)" class="row-action" @click="toggleSystemStatus(row)">{{ row[activeView === 'locations' ? 4 : 3] === '启用' ? tr('停用') : tr('启用') }}</button><button v-if="canWriteActiveModule && activeView === 'orders' && !['SHIPPED', 'PARTIAL_SHIPPED', 'CANCELLED', 'CLOSED', '已完成', '已出库，履约中', '部分出库', '已作废', '已关闭'].includes(row[6])" class="row-action danger-action" @click="changeOrderStatus(row, 'cancel')">{{ tr("作废") }}</button><button v-if="canReleaseInventoryLock && ['锁定中', '部分转订单', 'LOCKED', 'PARTIAL_CONVERTED'].includes(row[7])" class="row-action" @click="changeInventoryLock(row, 'release')">{{ tr("释放") }}</button><button v-if="canWriteActiveModule && ['inventory-locks', 'agent-locks'].includes(activeView) && ['锁定中', '部分转订单', 'LOCKED', 'PARTIAL_CONVERTED'].includes(row[7]) && canConvertLock && Number(row[3]) - Number(row[4]) - Number(row[5]) > 0" class="row-action" @click="changeInventoryLock(row, 'convert')">{{ tr("转订单 / PI") }}</button><button v-if="canWriteActiveModule && ['stock-in', 'stock-out'].includes(activeView) && ['已完成', 'COMPLETED'].includes(row[6])" class="row-action danger-action" @click="cancelStockRecord(row)">{{ tr("撤销") }}</button></template>
       </BusinessModulePage>
     <template #dialogs>
     <UserPasswordDialog v-if="userPasswordTarget" :user-id="userPasswordTarget.id" :username="userPasswordTarget.username"
       @closed="userPasswordTarget = null" @assigned="finishUserPasswordAssignment" />
-    <OrderJourney v-if="journeyOrderNo && !passwordChangeVisible && !isCustomerAccount" :order-no="journeyOrderNo" :context="authContext" @close="journeyOrderNo = ''" @changed="refreshOrderJourney" @continue-pi="continueOrderToPi" />
+    <OrderJourney v-if="journeyOrderNo && !passwordChangeVisible && !isCustomerAccount" :order-no="journeyOrderNo" :context="authContext" @close="journeyOrderNo = ''; refreshOrderJourney()" @changed="refreshOrderJourney" @continue-pi="continueOrderToPi" />
     <ProductionFulfillmentGuide v-if="authContext && !isCustomerAccount && !isAgentAccount" v-model="operationGuideVisible" :context="authContext" initial-view="flow" @navigate="navigate" @stage="openOperationGuideStage" />
     <el-dialog v-model="importDetailsVisible" :title='tr("导入结果")' width="min(720px, 95vw)">
       <template v-if="importDetails"><p>{{ trInline("成功") }} {{ importDetails.successRows }} {{ trInline("条，失败") }} {{ importDetails.failureRows }} {{ trInline("条。请按错误行修正后重新导入。") }}</p>
@@ -1698,7 +1698,7 @@ async function submitPrimaryAction() {
       <template #footer><el-button :disabled="actionKind === 'part' && actionSubmitting" @click="actionDialogVisible = false">{{ tr("取消") }}</el-button><el-button type="primary" :loading="actionSubmitting" @click="submitPrimaryAction">{{ tr("保存") }}</el-button></template>
     </el-dialog>
     <el-dialog v-model="lockOrderVisible" :title='tr("锁定转单 · 选择销售去向")' width="min(800px, 96vw)" :close-on-click-modal="false">
-      <p>{{ trInline("来源：") }}{{ lockOrderForm.lockNo }}<template v-if="lockOrderForm.skuCode"> · {{ lockOrderForm.skuCode }}</template><template v-else> · {{ lockOrderForm.modelName }} · {{ tr("剩余") }} {{ lockOrderForm.remaining }} {{ tr("台") }}</template></p>
+      <p>{{ trInline("来源：") }}{{ lockOrderForm.batchNo || lockOrderForm.lockNo }}<template v-if="!hasBatchLockSelection && lockOrderForm.skuCode"> · {{ lockOrderForm.skuCode }}</template><template v-else-if="!hasBatchLockSelection"> · {{ lockOrderForm.modelName }} · {{ tr("剩余") }} {{ lockOrderForm.remaining }} {{ tr("台") }}</template></p>
       <div class="lock-sales-types" role="radiogroup" :aria-label='tr("转单去向")'>
         <button v-for="option in salesTypeOptions" :key="option.value" type="button" role="radio" :aria-checked="lockOrderForm.salesType === option.value" :class="{ active: lockOrderForm.salesType === option.value }"
           :disabled="option.value === 'DOMESTIC' && hasBatchLockSelection && !canMergeLockSources" @click="lockOrderForm.salesType = option.value">

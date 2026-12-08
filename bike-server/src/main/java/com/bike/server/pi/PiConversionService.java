@@ -103,7 +103,7 @@ public class PiConversionService {
             }
             if(lock.getSkuId()==null||(!lock.isCustomerSkuLock() && !"SKU".equals(lock.getScopeType()))) fail("PI_SKU_LOCK_REQUIRED","请选择有效的来源锁定");
             customerScope.requireCustomer(lock.getCustomerId());
-            boolean assignCustomer = lock.isCustomerSkuLock() && lock.getCustomerId()==null && sources.size()==1;
+            boolean assignCustomer = lock.isCustomerSkuLock() && lock.getCustomerId()==null && (sources.size()==1 || lock.getWholeBatchId() != null);
             if((!assignCustomer && !Objects.equals(lock.getCustomerId(),request.pi().customerId()))||!Objects.equals(lock.getAgentId(),request.pi().agentId()))
                 fail("LOCK_CUSTOMER_MISMATCH","所有锁定必须属于PI所选的同一订单客户与所属客户");
             if (lock.getCustomerRequirement() != null) customerRequirements.add(lock.getCustomerRequirement());

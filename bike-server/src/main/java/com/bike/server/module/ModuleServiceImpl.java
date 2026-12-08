@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 @Service
+@org.springframework.transaction.annotation.Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
 public class ModuleServiceImpl implements ModuleService {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     @org.springframework.beans.factory.annotation.Autowired private com.bike.server.common.CustomerScopeAccess customerScope;
@@ -24,6 +25,7 @@ public class ModuleServiceImpl implements ModuleService {
             "purchase-intents");
 
     private static final Map<String, ModuleDefinition> DEFINITIONS = definitions();
+    @org.springframework.beans.factory.annotation.Autowired private com.bike.server.pi.PiWorkflowService piWorkflow;
     private final ModuleMapper moduleMapper;
     @org.springframework.beans.factory.annotation.Autowired private com.bike.server.pi.PiPurchaseContractService purchaseContracts;
 
@@ -82,12 +84,23 @@ public class ModuleServiceImpl implements ModuleService {
         String statusFilter = "orders".equals(module) && orderStatus != null && !orderStatus.isBlank()
                 ? orderStatus.trim() : null;
         boolean hasOrderFilters = salesTypeFilter != null || transportFilter != null || statusFilter != null;
-        long total = !hasOrderFilters
+        // 模块关键词还匹配车型、状态等列，不能按订单号提前排除候选 PI。
+        var completedPiIds = "orders".equals(module) ? piWorkflow.listCompletedOrderPiIds(agentId, null) : List.<Long>of();
+        long total;
+        List<Map<String, Object>> records;
+        if (!completedPiIds.isEmpty()) {
+            total = moduleMapper.countRows(module, agentId, definition.columns(), normalizedKeyword, financialAudit,
+                    salesTypeFilter, transportFilter, statusFilter, completedPiIds);
+            records = moduleMapper.selectRowsPage(module, agentId, definition.columns(), normalizedKeyword, sortColumn,
+                    offset, normalizedSize, financialAudit, salesTypeFilter, transportFilter, statusFilter, completedPiIds);
+        } else {
+            total = !hasOrderFilters
                 ? moduleMapper.countRows(normalize(module), agentId, definition.columns(), normalizedKeyword, financialAudit)
                 : moduleMapper.countRows(normalize(module), agentId, definition.columns(), normalizedKeyword, financialAudit, salesTypeFilter, transportFilter, statusFilter);
-        var records = !hasOrderFilters
+            records = !hasOrderFilters
                 ? moduleMapper.selectRowsPage(normalize(module), agentId, definition.columns(), normalizedKeyword, sortColumn, offset, normalizedSize, financialAudit)
                 : moduleMapper.selectRowsPage(normalize(module), agentId, definition.columns(), normalizedKeyword, sortColumn, offset, normalizedSize, financialAudit, salesTypeFilter, transportFilter, statusFilter);
+        }
         var columns = new java.util.ArrayList<>(definition.columns());
         if ("parts".equals(module)) columns.add("图片");
         if ("stock-out".equals(module)) {

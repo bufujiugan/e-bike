@@ -242,6 +242,20 @@ class PiWorkflowServiceTest {
         assertThat(service.get(1L).steps().stream().filter(s->Set.of("STOCK_DISPATCHED","CASE_CLOSED").contains(s.code())))
                 .allSatisfy(step->assertThat(step.status()).isEqualTo("PENDING"));
     }
+    @Test void completionFilterRechecksAllManualStepsAndActualDispatch() throws Exception {
+        configureDispatchScenario("MANUAL","EXPORT",false);
+        when(pis.selectOrderCompletionCandidates(null,"SO-QA")).thenReturn(List.of(pi));
+        when(business.allDispatched(1L)).thenReturn(true);
+        when(mapper.selectSteps(1L)).thenReturn(rows("CASE_CLOSED"));
+        assertThat(service.listCompletedOrderPiIds(null,"SO-QA")).isEmpty();
+        when(mapper.selectSteps(1L)).thenReturn(rows("DOCUMENTS_READY","GOODS_PREPARED","FORWARDER_SELECTED",
+                "PAYMENT_SETTLED","CASE_CLOSED"));
+        assertThat(service.get(1L).completedCount()).isEqualTo(7);
+        assertThat(service.listCompletedOrderPiIds(null,"SO-QA")).containsExactly(1L);
+        when(business.allDispatched(1L)).thenReturn(false);
+        assertThat(service.listCompletedOrderPiIds(null,"SO-QA")).isEmpty();
+    }
+
     @Test void manualPreparationsRemainAvailableBeforeDispatch() throws Exception {
         configureDispatchScenario("MANUAL","EXPORT",false);
         for(var code:List.of("DOCUMENTS_READY","GOODS_PREPARED","FORWARDER_SELECTED")) {

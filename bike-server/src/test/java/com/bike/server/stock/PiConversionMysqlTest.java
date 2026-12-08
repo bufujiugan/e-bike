@@ -68,7 +68,9 @@ class PiConversionMysqlTest {
         return service;
     }
 
-    @Test void customerSubmitsTwoModelsTogetherAndRetriesTheSameBatch() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void customerSubmitsTwoModelsTogetherAndRetriesTheSameBatch(boolean convertToPi) throws Exception {
         try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
             var service = customerLockService(f);
             var portal = org.mockito.Mockito.mock(CustomerPortalService.class);
@@ -98,6 +100,52 @@ class PiConversionMysqlTest {
             code(() -> submit.apply(shortage), "INVENTORY_LOCK_REQUEST_CONFLICT");
             assertThat(f.scalar("SELECT COUNT(DISTINCT lock_request_id) FROM @inventory_lock")).isEqualTo(1);
             assertThat(f.scalar("SELECT COUNT(*) FROM @inventory_lock WHERE customer_id=1")).isEqualTo(2);
+            var first = f.lockMapper.selectByNo(receipt.locks().getFirst().lockNo());
+            var second = f.lockMapper.selectByNo(receipt.locks().getLast().lockNo());
+            assertThat(first.getWholeBatchId()).isEqualTo(second.getWholeBatchId()).isNotNull();
+            assertThat(f.tx(() -> f.skuOrderService.sources(second.getId(), null))).hasSize(2);
+            var mapper = f.session.getMapper(com.bike.server.customer.CustomerPortalMapper.class);
+            var staff = new com.bike.server.customer.CustomerPortalServiceImpl(mapper,
+                    org.mockito.Mockito.mock(com.bike.server.system.UserMapper.class), f.orders,
+                    org.mockito.Mockito.mock(com.bike.server.common.CustomerScopeAccess.class), null);
+            var notices = f.tx(staff::listUnreadInventoryLocks);
+            assertThat(notices).singleElement().satisfies(notice -> {
+                assertThat(notice.batchNo()).isEqualTo(receipt.batchNo());
+                assertThat(notice.lines()).extracting(CustomerPortalService.InventoryLockLine::skuCode).containsExactly("RED","GREEN");
+            });
+            f.tx(() -> { staff.acknowledgeInventoryLock(second.getId()); return null; });
+            assertThat(f.tx(staff::listUnreadInventoryLocks)).isEmpty();
+            assertThat(mapper.selectUnreadInventoryLocks(99L, null)).hasSize(2);
+            var sources = List.of(new com.bike.server.order.DomesticSkuOrderRequest.Source(first.getId(), 1),
+                    new com.bike.server.order.DomesticSkuOrderRequest.Source(second.getId(), 1));
+            var incomplete = new com.bike.server.order.DomesticSkuOrderRequest("split", 1L, null, null, null, null, null,
+                    List.of(), List.of(sources.getFirst()));
+            code(() -> f.tx(() -> f.skuOrderService.create(incomplete)), "LOCK_BATCH_INCOMPLETE");
+            if (convertToPi) {
+                var document = new PiDocumentSnapshot("卖方",null,null,null,null,null,null,null,"预付","客户自提","DOMESTIC","1");
+                var request = new PiConversionRequest("both-pi", sources.stream().map(line ->
+                        new PiConversionRequest.Source(line.lockId(), line.quantity())).toList(),
+                        new PiCreateRequest(1L,null,null,"DOMESTIC","CNY",null,null,null,null,BigDecimal.TEN,
+                                new BigDecimal("200"),null,document,List.of(item(10),item(12))));
+                var pi = f.tx(() -> f.piConversion.convert(request));
+                assertThat(order(pi, 10)).isEqualTo(order(pi, 12));
+                assertThat(f.tx(() -> f.piConversion.convert(request)).getId()).isEqualTo(pi.getId());
+                f.tx(() -> f.pis.confirm(pi.getId()));
+                f.tx(() -> f.pis.recordPayment(pi.getId(), new PiPaymentRequest("both-paid",
+                        new BigDecimal("200"), "CNY", null, null, null)));
+                f.tx(() -> f.pis.release(pi.getId(), new PiReleaseRequest("整批放行")));
+                f.tx(() -> f.stock.stockOut(new StockOutRequest(1L, order(pi, 10), List.of("QR100", "QR104"))));
+                assertThat(f.tx(() -> f.pis.get(pi.getId())).getFulfillment())
+                        .hasSize(2).allSatisfy(line -> assertThat(line.shippedQty()).isEqualTo(1));
+            } else {
+                var request = new com.bike.server.order.DomesticSkuOrderRequest("both-domestic", 1L, null, null, null,
+                        null, null, List.of(), sources);
+                var order = f.tx(() -> f.skuOrderService.create(request));
+                assertThat(f.tx(() -> f.skuOrderService.create(request)).getId()).isEqualTo(order.getId());
+            }
+            assertThat(f.scalar("SELECT COUNT(*) FROM @sales_order")).isEqualTo(1);
+            assertThat(f.scalar("SELECT COUNT(*) FROM @domestic_order_lock_source")).isEqualTo(2);
+            assertThat(f.scalar("SELECT COUNT(*) FROM @inventory_lock WHERE status='CONVERTED'")).isEqualTo(2);
         }
     }
 

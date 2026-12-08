@@ -11,8 +11,8 @@ function count(states: string[]) { return props.error ? null : props.module.rows
 const metrics = computed<Metric[]>(() => [
   { label: '订单查询结果', value: props.error ? null : props.module.total ?? 0, icon: 'orders', hint: '订单明细条数 · 非去重订单数' },
   { label: '待确认', value: count(['草稿', '待确认', 'DRAFT', 'PENDING']), icon: 'clock', tone: 'orange', hint: '当前页明细' },
-  { label: '履约中', value: count(['待出库', '部分出库', 'CONFIRMED', 'PARTIAL_SHIPPED']), icon: 'production', hint: '当前页明细' },
-  { label: '已完成', value: count(['已完成', 'SHIPPED']), icon: 'check', tone: 'green', hint: '当前页明细' },
+  { label: '履约中', value: count(['已出库，履约中', '待出库', '部分出库', 'CONFIRMED', 'PARTIAL_SHIPPED']), icon: 'production', hint: '当前页明细' },
+  { label: '已完成', value: count(['已完成', 'FULFILLMENT_COMPLETE']), icon: 'check', tone: 'green', hint: '当前页明细' },
   { label: '异常订单', value: null, icon: 'warning', tone: 'red', hint: '暂无异常判定汇总' },
 ])
 </script>

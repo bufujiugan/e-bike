@@ -10,7 +10,8 @@ import DataTable from './table/DataTable.vue'
 import OrderSkuLines from './OrderSkuLines.vue'
 
 import OrderPiPayments from './OrderPiPayments.vue'
-import { canReadPiPayments, hasPermission, type PermissionContext } from '../permissions'
+import { canReadPiPayments, hasPermission, hasRole, type PermissionContext } from '../permissions'
+import DomesticOrderFulfillment from './DomesticOrderFulfillment.vue'
 
 type Shipment = {
   vehicleQrCode: string
@@ -62,7 +63,7 @@ const refreshVersion = ref(0)
 
 const statusNames: Record<string, string> = {
   DRAFT: '草稿', PENDING: '待确认', CONFIRMED: '待出库', PARTIAL_SHIPPED: '部分出库',
-  SHIPPED: '已完成', CANCELLED: '已作废', CLOSED: '已关闭',
+  SHIPPED: '已全部出库', CANCELLED: '已作废', CLOSED: '已关闭',
 }
 const orderOperations = computed(() => order.value?.operations?.filter(operation => !operation.stockOutNo) ?? [])
 const createOperation = computed(() => orderOperations.value.find(operation => operation.businessType === 'ORDER_CREATE'))
@@ -153,6 +154,8 @@ watch([visible, () => props.orderNo, refreshVersion], async ([isVisible, orderNo
       </section>
       <OrderPiPayments v-if="visible && order.status === 'SHIPPED' && order.hasLinkedPi && canReadPiPayments(context)"
         :key="order.id" :order-id="order.id" :can-upload="hasPermission(context, 'PI_PAYMENT_CONFIRM')" />
+      <DomesticOrderFulfillment v-if="visible && order.salesType === 'DOMESTIC' && hasPermission(context, 'ORDER_READ')
+        && !['WEB_CUSTOMER','WEB_AGENT','PDA_OPERATOR'].some(role => hasRole(context, role))" :key="order.id" :order="order" :context="context" />
       <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
 
       <section v-if="order.operations" :aria-label='tr("订单操作记录")'>

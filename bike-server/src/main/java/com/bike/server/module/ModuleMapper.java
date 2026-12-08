@@ -18,7 +18,11 @@ public interface ModuleMapper {
             @Param("columns") List<String> columns, @Param("keyword") String keyword,
             @Param("sortColumn") String sortColumn, @Param("offset") long offset, @Param("limit") long limit,
             @Param("financialAudit") boolean financialAudit, @Param("salesTypes") List<String> salesTypes,
-            @Param("transportArrangement") String transportArrangement, @Param("orderStatus") String orderStatus);
+            @Param("transportArrangement") String transportArrangement, @Param("orderStatus") String orderStatus,
+            @Param("completedPiIds") List<Long> completedPiIds);
+    default List<Map<String, Object>> selectRowsPage(String module, Long agentId, List<String> columns, String keyword, String sortColumn, long offset, long limit, boolean financialAudit, List<String> salesTypes, String transportArrangement, String orderStatus) {
+        return selectRowsPage(module, agentId, columns, keyword, sortColumn, offset, limit, financialAudit, salesTypes, transportArrangement, orderStatus, List.of());
+    }
     default List<Map<String, Object>> selectRowsPage(String module, Long agentId, List<String> columns, String keyword,
             String sortColumn, long offset, long limit, boolean financialAudit, List<String> salesTypes, String transportArrangement) {
         return selectRowsPage(module, agentId, columns, keyword, sortColumn, offset, limit, financialAudit, salesTypes, transportArrangement, null);
@@ -34,7 +38,11 @@ public interface ModuleMapper {
     long countRows(@Param("module") String module, @Param("agentId") Long agentId,
             @Param("columns") List<String> columns, @Param("keyword") String keyword,
             @Param("financialAudit") boolean financialAudit, @Param("salesTypes") List<String> salesTypes,
-            @Param("transportArrangement") String transportArrangement, @Param("orderStatus") String orderStatus);
+            @Param("transportArrangement") String transportArrangement, @Param("orderStatus") String orderStatus,
+            @Param("completedPiIds") List<Long> completedPiIds);
+    default long countRows(String module, Long agentId, List<String> columns, String keyword, boolean financialAudit, List<String> salesTypes, String transportArrangement, String orderStatus) {
+        return countRows(module, agentId, columns, keyword, financialAudit, salesTypes, transportArrangement, orderStatus, List.of());
+    }
     default long countRows(String module, Long agentId, List<String> columns, String keyword, boolean financialAudit,
             List<String> salesTypes, String transportArrangement) {
         return countRows(module, agentId, columns, keyword, financialAudit, salesTypes, transportArrangement, null);

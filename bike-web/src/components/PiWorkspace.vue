@@ -695,9 +695,9 @@ function addLock(lock: PiLockOption, quantity = lock.remainingQty) {
   syncLockItems()
 }
 async function loadLockBatch(lockId: number): Promise<PiLockOption[]> {
-  type LockSource = PiLockOption & { productModelId: number; lockQty: number }
+  type LockSource = PiLockOption & { productModelId: number; lockQty: number; releasedQty: number; convertedQty: number }
   const response = await api.get<{ data: LockSource[] }>(`/api/inventory-locks/${lockId}/domestic-order-sources`)
-  return response.data.data.map(source => ({ ...source, modelId: source.productModelId, remainingQty: source.lockQty }))
+  return response.data.data.map(source => ({ ...source, modelId: source.productModelId, remainingQty: source.lockQty - source.releasedQty - source.convertedQty }))
 }
 async function selectLock(lock: PiLockOption) {
   if (lockBusy.value) return
@@ -771,8 +771,16 @@ const orderPiFilters = ref<HTMLElement>()
 
 async function viewLinkedPiDetail() {
   if (!props.linkedOrderId || !canRead.value) return
-  const loading = loadError.value ? load() : orderPiListLoad
+  let loading = loadError.value ? load() : orderPiListLoad
   await loading
+  // 订单详情默认先找待办；已结案订单应能从同一入口直接打开当前 PI。
+  if (orderPiFilters.value && loading === orderPiListLoad && !loadError.value && !total.value
+      && orderPiGroup.value === 'active' && !appliedKeyword.value) {
+    orderPiGroup.value = 'completed'
+    page.value = 1
+    loading = load()
+    await loading
+  }
   if (!canRead.value || !orderPiFilters.value || loading !== orderPiListLoad) return
   if (loadError.value) {
     ElMessage.error(tr(loadError.value))

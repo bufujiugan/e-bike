@@ -14,11 +14,47 @@
             ORDER BY sp.id DESC LIMIT 1))</sql>
     <!-- salesTypes 由 Service 固定校验为 DOMESTIC/EXPORT/EUROPE/PENDING。 -->
     <sql id="salesTypeFilter"><if test="salesTypes != null and salesTypes.size() > 0"> AND (<foreach collection="salesTypes" item="salesTypeItem" separator=" OR "><choose><when test="salesTypeItem == 'PENDING'">(<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>) IS NULL</when><otherwise>(<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>)=#{salesTypeItem}</otherwise></choose></foreach>)</if></sql>
+    <sql id="currentOrderPi">
+        p.status NOT IN ('CANCELLED','SUPERSEDED') AND (p.series_id IS NULL OR EXISTS
+            (SELECT 1 FROM bike_pi_series series WHERE series.id=p.series_id AND series.current_pi_id=p.id))
+    </sql>
+    <sql id="piLinkedToOrder">
+        (p.source_order_id=${orderAlias}.id OR EXISTS (SELECT 1 FROM bike_pi_order_link link
+            WHERE link.order_id=${orderAlias}.id AND link.series_id=p.series_id))
+    </sql>
+    <sql id="linkedCurrentPi">
+        FROM bike_pi p WHERE <include refid="com.bike.server.order.OrderMapper.currentOrderPi"/>
+          AND <include refid="com.bike.server.order.OrderMapper.piLinkedToOrder"><property name="orderAlias" value="o"/></include>
+    </sql>
+    <!-- 完成集合由履约 Service 按当前可见订单及实际进度计算；只在已出库订单上判断。 -->
+    <sql id="shippedOrderCompleted">
+        CASE WHEN EXISTS(SELECT 1 <include refid="com.bike.server.order.OrderMapper.linkedCurrentPi"/>) THEN
+            <choose>
+                <when test="_parameter.containsKey('completedPiIds') and completedPiIds != null and !completedPiIds.isEmpty()">
+                    NOT EXISTS (SELECT 1 <include refid="com.bike.server.order.OrderMapper.linkedCurrentPi"/> AND p.id NOT IN
+                        <foreach collection="completedPiIds" item="piId" open="(" separator="," close=")">#{piId}</foreach>)
+                </when>
+                <otherwise>FALSE</otherwise>
+            </choose>
+        WHEN (<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>)='DOMESTIC' THEN
+            (o.transport_arrangement IS NOT NULL AND EXISTS(SELECT 1 FROM bike_domestic_order_step ds
+                WHERE ds.order_id=o.id AND ds.step_code='CASE_CLOSED'))
+        ELSE NOT EXISTS (SELECT 1 FROM bike_factory_sales_order_link fl
+            JOIN bike_factory_sales_order factory ON factory.id=fl.factory_order_id
+            WHERE fl.order_id=o.id AND JSON_CONTAINS_PATH(factory.steps_json,'all',
+                '$.CONTRACT','$.PREPARATION','$.COLLECTION','$.PICKUP','$.CLOSED')=0)
+        END
+    </sql>
     <sql id="orderSelect">SELECT (d.order_id IS NOT NULL) domestic_sku_order,<include refid="com.bike.server.stock.InventoryPolicyMapper.reservationStatus"/> reservation_status,r.hold_mode reservation_hold_mode,r.payment_held_at reservation_held_at,r.expires_at reservation_expires_at,il.lock_no source_lock_no,r.reserved_qty,o.id,o.order_no,o.customer_id,c.customer_name,o.agent_id,a.agent_name,i.product_model_id model_id,CASE WHEN d.order_id IS NOT NULL THEN CONCAT((SELECT COUNT(*) FROM bike_order_reservation_item si WHERE si.order_id=o.id),' SKU') ELSE m.model_name END model_name,i.ordered_qty order_qty,i.shipped_qty,o.status,(<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>) sales_type,o.sales_type selected_sales_type,o.planned_ship_date,o.remark,o.transport_arrangement,o.transport_remark,o.created_at,o.updated_at FROM bike_sales_order o JOIN bike_customer c ON c.id=o.customer_id LEFT JOIN bike_agent a ON a.id=o.agent_id JOIN bike_sales_order_item i ON i.order_id=o.id JOIN bike_product_model m ON m.id=i.product_model_id LEFT JOIN bike_order_reservation r ON r.order_id=o.id LEFT JOIN bike_inventory_lock il ON il.id=r.source_lock_id LEFT JOIN bike_domestic_sku_order d ON d.order_id=o.id</sql>
     <sql id="orderWhere"><where><bind name="customerScopeUser" value="@com.bike.server.common.CurrentOperator@customerScopeUserId()"/><if test="customerScopeUser != null"> AND EXISTS(SELECT 1 FROM bike_user_customer_scope cs WHERE cs.user_id=#{customerScopeUser} AND cs.customer_id=o.customer_id)</if><if test="keyword != null and keyword != ''">AND (o.order_no LIKE CONCAT('%',#{keyword},'%') OR c.customer_name LIKE CONCAT('%',#{keyword},'%'))</if>
         <if test="status != null and status != ''">
-            AND o.status IN
-            <foreach collection="status.split(',', -1)" item="orderStatus" open="(" separator="," close=")">#{orderStatus}</foreach>
+            AND <foreach collection="status.split(',', -1)" item="orderStatus" open="(" separator=" OR " close=")">
+                <choose>
+                    <when test="orderStatus == 'FULFILLMENT_PENDING'">(o.status='SHIPPED' AND NOT (<include refid="shippedOrderCompleted"/>))</when>
+                    <when test="orderStatus == 'FULFILLMENT_COMPLETE'">(o.status='SHIPPED' AND (<include refid="shippedOrderCompleted"/>))</when>
+                    <otherwise>o.status=#{orderStatus}</otherwise>
+                </choose>
+            </foreach>
         </if>
         <if test="agentId != null">AND o.agent_id=#{agentId}</if><include refid="salesTypeFilter"/></where></sql>
     <select id="selectPage" resultType="com.bike.server.order.SalesOrderView"><include refid="orderSelect"/><include refid="orderWhere"/> ORDER BY o.created_at DESC,o.id DESC LIMIT #{offset},#{limit}</select>

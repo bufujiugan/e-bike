@@ -14,6 +14,7 @@ import OrderPurchaseContract from './OrderPurchaseContract.vue'
 import OrderSkuLines from './OrderSkuLines.vue'
 import { orderStatusLabels, salesTypeLabel, salesTypeOptions, type SalesIntent, type SalesType } from '../sales-routing'
 import OrderTransportFields from './OrderTransportFields.vue'
+import DomesticOrderFulfillment from './DomesticOrderFulfillment.vue'
 import { transportLabel, type TransportArrangement } from '../order-transport'
 
 const props = defineProps<{ orderNo: string; context: PermissionContext | null }>()
@@ -33,7 +34,7 @@ const salesType = computed<SalesType | null>(() => order.value?.salesType ?? nul
 const active = computed(() => Boolean(order.value) && !['CANCELLED', 'CLOSED'].includes(order.value.status))
 const beforeConfirm = computed(() => ['DRAFT', 'PENDING'].includes(order.value?.status))
 const canChooseType = computed(() => internal.value && hasPermission(props.context, 'ORDER_WRITE') && active.value && !salesType.value)
-const needsPi = computed(() => (salesType.value === 'EXPORT' || salesType.value === 'EUROPE') && !hasLinkedPi.value && active.value)
+const needsPi = computed(() => (salesType.value === 'EXPORT' || salesType.value === 'EUROPE') && !hasLinkedPi.value && active.value && order.value?.status !== 'SHIPPED')
 const canPrepareContract = computed(() => internal.value && hasPermission(props.context, 'ORDER_READ') && hasPermission(props.context, 'ORDER_WRITE'))
 const canGenerateContract = computed(() => canPrepareContract.value && hasPermission(props.context, 'ORDER_WRITE') && contractPreparation.value?.available === true)
 const hasLinkedPi = computed(() => (contractPreparation.value?.hasLinkedPi ?? order.value?.hasLinkedPi) === true)
@@ -47,9 +48,11 @@ const canEditTransport = computed(() => internal.value && active.value && salesT
   && hasPermission(props.context, 'ORDER_WRITE'))
 // 外销、欧洲订单由对应 PI 确认时一并确认；待选类型须先选择。
 const canConfirm = computed(() => internal.value && hasPermission(props.context, 'ORDER_WRITE') && beforeConfirm.value && salesType.value === 'DOMESTIC')
+const showDomesticFulfillment = computed(() => salesType.value === 'DOMESTIC' && internal.value
+  && !hasRole(props.context, 'WEB_CUSTOMER') && hasPermission(props.context, 'ORDER_READ'))
 const journeyStages = computed(() => {
   const status = order.value?.status
-  if (!status || ['CANCELLED', 'CLOSED'].includes(status)) return []
+  if (!status || showDomesticFulfillment.value || ['CANCELLED', 'CLOSED'].includes(status)) return []
   const current = status === 'SHIPPED' ? 2 : ['CONFIRMED', 'PARTIAL_SHIPPED'].includes(status) ? 1 : 0
   return ['核对并确认订单', '核对放行与出库', '完成交付核对'].map((title, index) => ({ title, state: index < current ? 'done' : index === current ? 'current' : 'waiting' }))
 })
@@ -184,6 +187,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         </div>
         <ol v-if="journeyStages.length" class="journey-stages" :aria-label='tr("订单办理进度")'><li v-for="(step, index) in journeyStages" :key="step.title" :class="step.state" :aria-current="step.state === 'current' ? 'step' : undefined"><span><AppIcon v-if="step.state === 'done'" name="check" /><template v-else>{{ index + 1 }}</template></span><strong>{{ tr(step.title) }}</strong></li></ol>
         <div class="journey-counts"><div>{{ tr("订购数量") }}<strong>{{ order.orderQty }} {{ tr("台") }}</strong></div><div>{{ tr("已出库") }}<strong>{{ order.shippedQty }} {{ tr("台") }}</strong></div><div>{{ tr("未出库") }}<strong>{{ Math.max(0, order.orderQty - order.shippedQty) }} {{ tr("台") }}</strong></div><div>{{ tr("库存占用") }}<strong>{{ tr(reservationLabel(order.reservationStatus)) }}</strong></div></div>
+        <DomesticOrderFulfillment v-if="showDomesticFulfillment" :key="order.id" :order="order" :context="context" />
         <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
         <el-alert :title="nextStep" type="info" :closable="false" show-icon />
         <el-alert v-if="order.status === 'CANCELLED' && order.remark?.startsWith('自动取消：')" :title='tr("订单已自动取消")' :description="order.remark" type="warning" :closable="false" show-icon />

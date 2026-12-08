@@ -7,6 +7,9 @@ public class InventoryLockView {
     public String getCustomerRequirement() {
         return isCustomerSkuLock() && lockRequestId != null ? remark : null;
     }
+    private Long wholeBatchId;
+    public Long getWholeBatchId() { return wholeBatchId; }
+    public void setWholeBatchId(Long value) { wholeBatchId = value; }
     private Long lockRequestId;
     private String productName;
     public Long getLockRequestId() { return lockRequestId; }

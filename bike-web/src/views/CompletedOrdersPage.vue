@@ -22,7 +22,11 @@ type CompletedOrder = {
   createdAt: string
 }
 
-const props = defineProps<{ context: (PermissionContext & { userType?: string }) | null; preferPiDetails?: boolean }>()
+const props = defineProps<{
+  context: (PermissionContext & { userType?: string }) | null
+  refreshKey?: number
+  openOrderJourney?: (orderNo: string) => void
+}>()
 const emit = defineEmits<{ navigate: [view: string] }>()
 const PiWorkspace = defineAsyncComponent(() => import('../components/PiWorkspace.vue'))
 const canOpenPi = computed(() => hasPermission(props.context, 'PI_READ')
@@ -50,40 +54,40 @@ function selectPi(id: number) {
   selectedPiId.value = id
 }
 
-async function openDetails(order: Pick<CompletedOrder, 'id' | 'orderNo'>, showPi = props.preferPiDetails) {
-  const request = ++detailRequest
-  detailOrderNo.value = order.orderNo
-  if (showPi && canOpenPi.value) {
-    resolvingOrderId.value = order.id
-    try {
-      const linked: PiView[] = []
-      for (let page = 1; ; page++) {
-        const result = await piApi.list({ linkedOrderId: order.id, page, pageSize: 20 })
-        if (request !== detailRequest) return
-        linked.push(...result.records)
-        if (!result.records.length || linked.length >= result.total) break
-      }
-      // 订单出库完成时，PI 可能仍在履约；优先打开当前版本，只有历史单据时也可追溯。
-      const current = linked.filter(pi => pi.status !== 'SUPERSEDED' && pi.status !== 'CANCELLED')
-      const choices = current.length ? current : linked
-      if (choices.length === 1) {
-        selectPi(choices[0].id)
-        return
-      }
-      if (choices.length > 1) {
-        piChoices.value = choices
-        choosePiVisible.value = true
-        return
-      }
-      if (detailVisible.value) ElMessage.info(tr('暂无可查看的关联 PI'))
-    } catch {
-      if (request === detailRequest) ElMessage.error(tr('PI 列表加载失败'))
-      return
-    } finally {
-      if (request === detailRequest) resolvingOrderId.value = undefined
-    }
+function openDetails(order: CompletedOrder) {
+  if (props.openOrderJourney) {
+    props.openOrderJourney(order.orderNo)
+    return
   }
+  detailOrderNo.value = order.orderNo
   detailVisible.value = true
+}
+
+async function openLinkedPi(orderId: number) {
+  if (!canOpenPi.value) return
+  const request = ++detailRequest
+  resolvingOrderId.value = orderId
+  try {
+    const linked: PiView[] = []
+    for (let page = 1; ; page++) {
+      const result = await piApi.list({ linkedOrderId: orderId, page, pageSize: 20 })
+      if (request !== detailRequest) return
+      linked.push(...result.records)
+      if (!result.records.length || linked.length >= result.total) break
+    }
+    // 订单出库完成时，PI 可能仍在履约；优先打开当前版本，只有历史单据时也可追溯。
+    const current = linked.filter(pi => pi.status !== 'SUPERSEDED' && pi.status !== 'CANCELLED')
+    const choices = current.length ? current : linked
+    if (choices.length === 1) selectPi(choices[0].id)
+    else if (choices.length > 1) {
+      piChoices.value = choices
+      choosePiVisible.value = true
+    } else ElMessage.info(tr('暂无可查看的关联 PI'))
+  } catch {
+    if (request === detailRequest) ElMessage.error(tr('PI 列表加载失败'))
+  } finally {
+    if (request === detailRequest) resolvingOrderId.value = undefined
+  }
 }
 
 onBeforeUnmount(() => { detailRequest++ })
@@ -108,7 +112,7 @@ function search() {
   refreshVersion.value++
 }
 
-watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
+watch([page, keyword, refreshVersion, () => props.refreshKey], async (_, __, onCleanup) => {
   const request = new AbortController()
   onCleanup(() => request.abort())
   loading.value = true
@@ -116,7 +120,7 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
 
   try {
     const response = await api.get<{ data: { records: CompletedOrder[]; total: number } }>('/api/orders', {
-      params: { status: 'SHIPPED', keyword: keyword.value || undefined, page: page.value, pageSize },
+      params: { status: 'FULFILLMENT_COMPLETE', keyword: keyword.value || undefined, page: page.value, pageSize },
       signal: request.signal,
     })
     if (request.signal.aborted) return
@@ -172,9 +176,9 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
       <el-table-column :label='tr("状态")' width="100">
         <template #default><StatusTag :label='tr("已完成")' /></template>
       </el-table-column>
-      <el-table-column :label='tr("操作")' width="100" :fixed="preferPiDetails ? 'right' : false">
+      <el-table-column :label='tr("操作")' width="100" :fixed="openOrderJourney ? 'right' : false">
         <template #default="{ row }">
-          <el-button link type="primary" :loading="resolvingOrderId === row.id" @click="openDetails(row)">{{ tr("查看详情") }}</el-button>
+          <el-button link type="primary" @click="openDetails(row)">{{ tr("查看详情") }}</el-button>
         </template>
       </el-table-column>
       <template v-if="error" #empty-action>
@@ -184,10 +188,10 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
 
     <Pagination v-if="!error" v-model:page="page" :total="total" :page-size="pageSize" :disabled="loading" />
   </section>
-  <CompletedOrderDetails :context="context" v-model="detailVisible" :order-no="detailOrderNo">
+  <CompletedOrderDetails v-if="!openOrderJourney" :context="context" v-model="detailVisible" :order-no="detailOrderNo">
     <template #pi-details="{ order }">
       <el-button v-if="canOpenPi" link type="primary" :loading="resolvingOrderId === order.id"
-        @click="openDetails(order, true)">{{ tr('查看办理资料') }}</el-button>
+        @click="openLinkedPi(order.id)">{{ tr('查看办理资料') }}</el-button>
     </template>
   </CompletedOrderDetails>
   <el-dialog v-model="choosePiVisible" :title="tr('选择关联 PI')" width="min(480px, 94vw)" append-to-body>
@@ -196,7 +200,7 @@ watch([page, keyword, refreshVersion], async (_, __, onCleanup) => {
     </div>
   </el-dialog>
   <PiWorkspace v-if="selectedPiId && canOpenPi" :context="context" :requested-detail-id="selectedPiId"
-    detail-only @detail-closed="selectedPiId = undefined" @navigate="emit('navigate', $event)" />
+    detail-only @detail-closed="selectedPiId = undefined; refreshVersion++" @navigate="emit('navigate', $event)" />
 </template>
 
 <style scoped>

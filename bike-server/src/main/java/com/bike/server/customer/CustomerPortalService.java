@@ -23,7 +23,9 @@ public interface CustomerPortalService {
                  String modelName, int orderQty, int shippedQty, String status,
                  LocalDate plannedShipDate, String remark, LocalDateTime createdAt) {}
     record InventoryLockNotice(long id, String lockNo, String customerName, String modelName,
-                               int remainingQty, LocalDateTime expireTime, LocalDateTime createdAt) {}
+                               int remainingQty, LocalDateTime expireTime, LocalDateTime createdAt, String batchNo,
+                               List<InventoryLockLine> lines) {}
+    record InventoryLockLine(long id, String lockNo, String modelName, String skuCode, int remainingQty) {}
     record OrderRequest(@NotBlank @Pattern(regexp="[a-zA-Z0-9-]{16,64}") String requestId,
                         @Positive long modelId, @Min(1) @Max(100000) int quantity,
                         @FutureOrPresent LocalDate plannedShipDate, @Size(max=500) String remark) {}

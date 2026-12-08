@@ -67,8 +67,42 @@
                   OR JSON_UNQUOTE(JSON_EXTRACT(p.document_snapshot,'$.business.fulfillmentProfileId')) NOT IN ('','null')
                 THEN 'CASE_CLOSED' ELSE 'CUSTOMER_RECEIVED' END)
     </sql>
+    <select id="selectOrderCompletionCandidates" resultType="com.bike.server.pi.PiView">
+        <include refid="base"/>
+        WHERE <include refid="com.bike.server.order.OrderMapper.currentOrderPi"/>
+          AND <include refid="completedFulfillment"/>
+          AND EXISTS (SELECT 1 FROM bike_sales_order sale JOIN bike_customer customer ON customer.id=sale.customer_id
+            WHERE sale.status='SHIPPED'
+              AND <include refid="com.bike.server.order.OrderMapper.piLinkedToOrder"><property name="orderAlias" value="sale"/></include>
+              <if test="agentId != null">AND sale.agent_id=#{agentId}</if>
+              <bind name="scopeUser" value="@com.bike.server.common.CurrentOperator@customerScopeUserId()"/>
+              <if test="scopeUser != null">AND EXISTS (SELECT 1 FROM bike_user_customer_scope scope
+                  WHERE scope.user_id=#{scopeUser} AND scope.customer_id=sale.customer_id)</if>
+              <if test="keyword != null">AND (sale.order_no LIKE CONCAT('%',#{keyword},'%')
+                  OR customer.customer_name LIKE CONCAT('%',#{keyword},'%'))</if>)
+    </select>
+    <select id="selectFilteredCompletionCandidates" resultType="com.bike.server.pi.PiView">
+        <bind name="checkingCompletion" value="true"/>
+        <include refid="base"/><include refid="where"/>
+
+    </select>
+    <sql id="verifiedFulfillment">
+        <choose>
+            <when test="filters.completedPiIds != null and !filters.completedPiIds.isEmpty()">
+                (p.id IN <foreach collection="filters.completedPiIds" item="piId" open="(" separator="," close=")">#{piId}</foreach>)
+            </when>
+            <otherwise>FALSE</otherwise>
+        </choose>
+    </sql>
     <sql id="where">
         <where><bind name="customerScopeUser" value="@com.bike.server.common.CurrentOperator@customerScopeUserId()"/><if test="customerScopeUser != null"> AND EXISTS(SELECT 1 FROM bike_user_customer_scope cs WHERE cs.user_id=#{customerScopeUser} AND cs.customer_id=p.customer_id)</if>
+            <if test="_parameter.containsKey('filters') and checkingCompletion == true">
+                AND <include refid="com.bike.server.order.OrderMapper.currentOrderPi"/>
+                AND <include refid="completedFulfillment"/>
+                <if test="filters.dailyMonthStart != null and filters.fulfillmentCompleted == null">
+                    AND p.created_at &lt; #{filters.dailyMonthStart}
+                </if>
+            </if>
             <if test="keyword != null and keyword != ''">
                 AND (p.pi_no LIKE CONCAT('%',#{keyword},'%') OR p.customer_name LIKE CONCAT('%',#{keyword},'%')
                   OR p.customer_code LIKE CONCAT('%',#{keyword},'%')
@@ -113,15 +147,15 @@
                     AND p.payment_status IN
                     <foreach collection="filters.paymentStatuses" item="value" open="(" separator="," close=")">#{value}</foreach>
                 </if>
-                <if test="filters.dailyMonthStart != null">
+                <if test="!checkingCompletion and filters.dailyMonthStart != null">
                     AND (p.created_at &gt;= #{filters.dailyMonthStart} AND p.created_at &lt; #{filters.dailyNextMonthStart}
                         OR p.created_at &lt; #{filters.dailyMonthStart}
                            AND p.status NOT IN ('CANCELLED','SUPERSEDED')
-                           AND NOT <include refid="completedFulfillment"/>)
+                           AND NOT <include refid="verifiedFulfillment"/>)
                 </if>
-                <if test="filters.fulfillmentCompleted != null">
+                <if test="!checkingCompletion and filters.fulfillmentCompleted != null">
                     AND p.status NOT IN ('CANCELLED','SUPERSEDED')
-                    AND <if test="!filters.fulfillmentCompleted">NOT</if> <include refid="completedFulfillment"/>
+                    AND <if test="!filters.fulfillmentCompleted">NOT</if> <include refid="verifiedFulfillment"/>
                 </if>
             </if>
         </where>
@@ -129,6 +163,7 @@
     <!-- 列表排序：已作废放最后，其余按最近操作（修改）时间倒序 -->
     <sql id="listOrder">ORDER BY CASE WHEN p.status='CANCELLED' THEN 1 ELSE 0 END,p.updated_at DESC,p.id DESC</sql>
     <select id="selectFilteredPage" resultType="com.bike.server.pi.PiView">
+        <bind name="checkingCompletion" value="false"/>
         <include refid="base"/><include refid="where"/>
         <choose>
             <when test="filters.dailyMonthStart != null">
@@ -139,7 +174,7 @@
         </choose>
         LIMIT #{offset},#{limit}
     </select>
-    <select id="countFiltered" resultType="long">SELECT COUNT(*) FROM bike_pi p <include refid="where"/></select>
+    <select id="countFiltered" resultType="long"><bind name="checkingCompletion" value="false"/>SELECT COUNT(*) FROM bike_pi p <include refid="where"/></select>
     <select id="selectPage" resultType="com.bike.server.pi.PiView">
         <include refid="base"/><include refid="where"/>
         <include refid="listOrder"/> LIMIT #{offset},#{limit}

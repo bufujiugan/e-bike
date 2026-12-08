@@ -7,7 +7,8 @@ const props = defineProps<{ canProcessLocks: boolean; openLock: (lockNo: string)
 const emit = defineEmits<{ order: [orderNo: string] }>()
 type NoticeDetails = { id: number; customerName: string; modelName: string; createdAt: string }
 type OrderNotice = NoticeDetails & { orderNo: string; orderQty: number; plannedShipDate: string | null; remark: string | null }
-type LockNotice = NoticeDetails & { lockNo: string; remainingQty: number; expireTime: string }
+type LockLine = { id: number; modelName: string; skuCode?: string; remainingQty: number }
+type LockNotice = NoticeDetails & { lockNo: string; remainingQty: number; expireTime: string; batchNo?: string; lines?: LockLine[] }
 type Notice = (OrderNotice & { kind: 'order' }) | (LockNotice & { kind: 'lock' })
 
 const notices = ref<Notice[]>([])
@@ -22,7 +23,7 @@ let disposed = false
 let busy = false
 
 function noticeKey(notice: Notice) {
-  return `${notice.kind}:${notice.id}`
+  return `${notice.kind}:${notice.kind === 'lock' && notice.batchNo ? notice.batchNo : notice.id}`
 }
 
 async function load() {
@@ -98,10 +99,13 @@ onUnmounted(() => { disposed = true; if (timer) clearTimeout(timer) })
     <el-empty v-if="!notices.length && !error" :description="tr(canProcessLocks ? '暂无未读客户提醒' : '暂无未读客户订单')" />
     <article v-for="notice in notices" :key="noticeKey(notice)" class="customer-notice">
       <h3>{{ notice.customerName }} <el-tag type="warning">{{ tr(notice.kind === 'lock' ? '待转单' : '待确认') }}</el-tag></h3>
-      <p>{{ notice.kind === 'lock' ? notice.lockNo : notice.orderNo }}</p>
+      <p>{{ notice.kind === 'lock' ? (notice.lines && notice.lines.length > 1 ? notice.batchNo : notice.lockNo) : notice.orderNo }}</p>
       <dl>
         <dt>{{ tr('车型 / 数量') }}</dt>
-        <dd>{{ notice.modelName }} · {{ notice.kind === 'lock' ? notice.remainingQty : notice.orderQty }} {{ tr('台') }}</dd>
+        <dd v-if="notice.kind === 'lock' && notice.lines?.length">
+          <div v-for="line in notice.lines" :key="line.id">{{ line.modelName }}<template v-if="line.skuCode"> · {{ line.skuCode }}</template> · {{ line.remainingQty }} {{ tr('台') }}</div>
+        </dd>
+        <dd v-else>{{ notice.modelName }} · {{ notice.kind === 'lock' ? notice.remainingQty : notice.orderQty }} {{ tr('台') }}</dd>
         <template v-if="notice.kind === 'lock'">
           <dt>{{ tr('锁定到期') }}</dt><dd>{{ notice.expireTime.replace('T', ' ') }}</dd>
         </template>
