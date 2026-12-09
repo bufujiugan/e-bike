@@ -10,10 +10,12 @@ public interface CustomerPortalMapper {
     List<Company> selectCompanies(@Param("userId") long userId);
     Company selectCompany(@Param("customerId") long customerId);
     List<Model> selectModels();
+    List<OrderSku> listOrderSkus(@Param("modelId") long modelId);
     List<Order> selectOrders(@Param("customerId") long customerId, @Param("offset") long offset);
     long countOrders(@Param("customerId") long customerId);
     Order selectOrder(@Param("orderId") long orderId);
     Submission selectSubmission(@Param("userId") long userId, @Param("requestId") String requestId);
+    int updateSelectedOrderSku(@Param("orderId") long orderId, @Param("skuId") long skuId);
     int insertSubmission(@Param("orderId") long orderId, @Param("userId") long userId, @Param("customerId") long customerId, @Param("request") OrderRequest request, @Param("remark") String remark);
     int insertCompany(@Param("code") String code, @Param("name") String name);
     Long selectCompanyId(@Param("code") String code);

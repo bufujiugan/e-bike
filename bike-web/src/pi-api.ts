@@ -81,7 +81,7 @@ export type PiLockOption = { customerRequirement?: string | null; modelSource?: 
 export type PiLockSummary = { totalCount: number; otherAgentCount: number; expiredCount: number; finishedCount: number; lastExpiredAt?: string | null }
 export type PiMasterOption = { id: number; code: string; name: string }
 export type PiSkuOption = { id: number; modelId?: number; productModelId?: number; skuCode: string; productName: string; specification?: string; enabled?: boolean }
-export type PiOrderOption = { customerRequirement?: string | null; id: number; orderNo: string; customerId: number; agentId?: number | null; agentName?: string; status: string; salesType?: 'DOMESTIC' | 'EXPORT' | 'EUROPE' | null; plannedShipDate?: string | null; modelId?: number; skuId?: number | null; skuCode?: string; productName?: string; specification?: string; enabled?: boolean; skuQuantity?: number }
+export type PiOrderOption = { customerSubmittedWithoutHold?: number | boolean; customerRequirement?: string | null; id: number; orderNo: string; customerId: number; agentId?: number | null; agentName?: string; status: string; salesType?: 'DOMESTIC' | 'EXPORT' | 'EUROPE' | null; plannedShipDate?: string | null; modelId?: number; skuId?: number | null; skuCode?: string; productName?: string; specification?: string; enabled?: boolean; skuQuantity?: number }
 export type PiOptions = { customers: PiMasterOption[]; agents: PiMasterOption[]; skus: PiSkuOption[]; orders: PiOrderOption[]; warehouses?: PiMasterOption[] }
 export type PiWarehouseSkuStock = {
   warehouseId: number; warehouseName: string; warehouseStatus: string; skuId: number; skuCode: string

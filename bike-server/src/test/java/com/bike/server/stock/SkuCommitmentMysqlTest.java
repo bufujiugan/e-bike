@@ -349,7 +349,7 @@ class SkuCommitmentMysqlTest {
                     "product_model(id BIGINT PRIMARY KEY,model_name VARCHAR(100),enabled INT)",
                     "production_sku(id BIGINT PRIMARY KEY,model_id BIGINT,sku_code VARCHAR(64),product_name VARCHAR(100),specification VARCHAR(100),enabled INT,customs_model VARCHAR(40) NULL)",
                     "sales_order(id BIGINT AUTO_INCREMENT PRIMARY KEY,order_no VARCHAR(64),customer_id BIGINT,agent_id BIGINT,status VARCHAR(32),sales_type VARCHAR(16),planned_ship_date DATE,remark VARCHAR(500),created_by BIGINT,created_at DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),updated_at DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),transport_arrangement VARCHAR(32),transport_remark VARCHAR(500))",
-                    "sales_order_item(id BIGINT AUTO_INCREMENT PRIMARY KEY,order_id BIGINT,product_model_id BIGINT,ordered_qty INT,shipped_qty INT DEFAULT 0)",
+                    "sales_order_item(id BIGINT AUTO_INCREMENT PRIMARY KEY,order_id BIGINT,product_model_id BIGINT,selected_sku_id BIGINT NULL,ordered_qty INT,shipped_qty INT DEFAULT 0)",
                     "production_mutex(id INT PRIMARY KEY)",
                     "factory_sales_order_link(factory_order_id BIGINT,order_id BIGINT)",
                     "inventory_lock(id BIGINT AUTO_INCREMENT PRIMARY KEY,lock_no VARCHAR(64),agent_id BIGINT NOT NULL,product_model_id BIGINT,lock_qty INT,released_qty INT DEFAULT 0,converted_qty INT DEFAULT 0,status VARCHAR(32),expire_time DATETIME(3),created_by BIGINT,created_at DATETIME(3) DEFAULT CURRENT_TIMESTAMP(3),released_at DATETIME(3),remark VARCHAR(500))",

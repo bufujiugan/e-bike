@@ -133,7 +133,7 @@
     <update id="assignSalesType">UPDATE bike_sales_order SET sales_type=#{salesType} WHERE id=#{id} AND sales_type IS NULL</update>
     <insert id="insertItem">INSERT INTO bike_sales_order_item(order_id,product_model_id,ordered_qty,shipped_qty) SELECT id,#{request.modelId},#{request.orderQty},0 FROM bike_sales_order WHERE order_no=#{orderNo}</insert>
     <update id="updateOrder">UPDATE bike_sales_order SET customer_id=#{request.customerId},agent_id=#{request.agentId},planned_ship_date=#{request.plannedShipDate},remark=#{request.remark} WHERE id=#{id} AND status IN ('DRAFT','PENDING')</update>
-    <update id="updateItem">UPDATE bike_sales_order_item SET product_model_id=#{request.modelId},ordered_qty=#{request.orderQty} WHERE order_id=#{orderId} AND shipped_qty &lt;= #{request.orderQty}</update>
+    <update id="updateItem">UPDATE bike_sales_order_item SET selected_sku_id=CASE WHEN product_model_id=#{request.modelId} THEN selected_sku_id END,product_model_id=#{request.modelId},ordered_qty=#{request.orderQty} WHERE order_id=#{orderId} AND shipped_qty &lt;= #{request.orderQty}</update>
     <update id="updateStatus">UPDATE bike_sales_order SET status=#{status} WHERE id=#{id}</update>
     <update id="increaseShipped">UPDATE bike_sales_order_item SET shipped_qty=shipped_qty+#{qty} WHERE order_id=#{orderId} AND shipped_qty+#{qty} &lt;= ordered_qty</update>
     <update id="decreaseShipped">UPDATE bike_sales_order_item SET shipped_qty=GREATEST(0,shipped_qty-#{qty}) WHERE order_id=#{orderId}</update>

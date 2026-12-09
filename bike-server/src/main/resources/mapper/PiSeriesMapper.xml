@@ -72,7 +72,7 @@
   <select id="currentPiForOrder" resultType="long">SELECT s.current_pi_id FROM bike_pi_order_link l
     JOIN bike_pi_series s ON s.id=l.series_id WHERE l.order_id=#{orderId}</select>
   <select id="fulfillment" resultType="com.bike.server.pi.PiFulfillmentLine">
-    SELECT o.id order_id,o.order_no,o.status,ri.sku_id,sku.sku_code,
+    SELECT o.id order_id,o.order_no,o.status,COALESCE(ri.sku_id,i.selected_sku_id) sku_id,sku.sku_code,
       COALESCE(ri.ordered_qty,i.ordered_qty) ordered_qty,COALESCE(ri.shipped_qty,i.shipped_qty) shipped_qty,
       COALESCE(ri.closed_qty,CASE WHEN o.status IN ('CLOSED','CANCELLED') THEN i.ordered_qty-i.shipped_qty ELSE 0 END) closed_qty,
       COALESCE(ri.ordered_qty-ri.shipped_qty-ri.closed_qty,CASE WHEN o.status IN ('CLOSED','CANCELLED') THEN 0 ELSE i.ordered_qty-i.shipped_qty END) remaining_qty,
@@ -81,7 +81,7 @@
     JOIN bike_sales_order o ON o.id=l.order_id JOIN bike_sales_order_item i ON i.order_id=o.id
     LEFT JOIN bike_order_reservation r ON r.order_id=o.id
     LEFT JOIN bike_order_reservation_item ri ON ri.order_id=o.id
-    LEFT JOIN bike_production_sku sku ON sku.id=ri.sku_id
+    LEFT JOIN bike_production_sku sku ON sku.id=COALESCE(ri.sku_id,i.selected_sku_id)
     WHERE p.id=#{piId} ORDER BY o.id,ri.sku_id
   </select>
   <select id="gates" resultType="com.bike.server.pi.PiShipmentGate">

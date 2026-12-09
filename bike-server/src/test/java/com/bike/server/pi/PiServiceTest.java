@@ -165,7 +165,7 @@ class PiServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service,"skuInventory",skuInventory);
         when(mapper.lockOrder(7L)).thenReturn(7L);
         when(mapper.countOrder(7L,1L,null)).thenReturn(1);
-        when(mapper.selectOrderLines(7L)).thenReturn(List.of(new PiOrderLine(4L,1,0)));
+        when(mapper.selectOrderLines(7L)).thenReturn(List.of(new PiOrderLine(4L,1,0,null)));
         when(skuInventory.reservationItems(7L)).thenReturn(List.of(new com.bike.server.stock.SkuReservationItem(10L,1,0,0)));
         var wrong=new PiCreateRequest(1L,null,7L,"DOMESTIC","CNY",null,null,null,null,
                 money("0"),money("0"),null,null,List.of(item(11L,1,"100",null,null)));

@@ -433,7 +433,11 @@ async function restoreLocalDraft(record: PiLocalDraft) {
     createVisible.value = true
     // 等待依赖字段的 watcher 执行完毕，恢复期间不得清除来源订单、锁定及商品。
     await nextTick()
+    if (!draft.items.length && draft.sourceOrderId)
+      optionKeyword.value = options.value.orders.find(order => order.id === draft.sourceOrderId)?.orderNo || ''
     await Promise.all([loadOptions(), loadProfiles()])
+    if (!draft.items.length && draft.sourceOrderId) chooseSourceOrder(draft.sourceOrderId)
+    if (fromLocks.value && !draft.items.length && selectedLocks.value.length) syncLockItems()
     if (fromLocks.value || revisionFulfillment.value) void loadLocks()
   } catch (error) { localDraftError.value = message(error, '恢复本机草稿失败，原内容已保留') }
   finally { restoringDraft.value = false }
@@ -509,7 +513,7 @@ function stepIssue(step: number): { step: number; field: string; message: string
     if (!fromLocks.value && !hasBoundOrders.value) {
       if (!draft.document.business.orderSource) return issue('orderSource', '请选择关联已有订单，或明确选择无原订单的新业务')
       if (draft.document.business.orderSource === 'EXISTING_ORDER' && !draft.sourceOrderId) return issue('sourceOrder', '请选择来源销售订单，系统将复用原订单及库存占用')
-      if (draft.sourceOrderId && !options.value.orders.some(order => order.id === draft.sourceOrderId && order.skuId && (order.skuQuantity ?? 0) > 0)) return issue('sourceOrder', '该订单缺少精确 SKU 明细，请先核对原订单')
+      if (draft.sourceOrderId && !sourceNeedingSku.value && !options.value.orders.some(order => order.id === draft.sourceOrderId && order.skuId && (order.skuQuantity ?? 0) > 0)) return issue('sourceOrder', '该订单缺少精确 SKU 明细，请先核对原订单')
     }
     if (customerBusy.value || customerLoadFailed.value) return issue('customer', '客户资料尚未成功带入，请重试加载客户资料')
     if (!/^[A-Z]{3}$/.test(draft.currencyCode.trim().toUpperCase())) return issue('currency', '请输入 3 位币种代码，如 CNY、USD、EUR')
@@ -519,6 +523,8 @@ function stepIssue(step: number): { step: number; field: string; message: string
     const seen = new Set<number>()
     for (const [index, item] of draft.items.entries()) {
       const row = `第 ${index + 1} 行`
+      if (sourceNeedingSku.value && (item.quantity !== sourceNeedingSku.value.skuQuantity
+          || !lineSkuOptions.value.some(sku => sku.id === item.skuId))) return issue(`sku-${item.key}`, '请选择原订单车型的 SKU')
       if (!item.skuId) return issue(`sku-${item.key}`, `${row}请选择 SKU`)
       if (seen.has(item.skuId)) return issue(`sku-${item.key}`, `${row} SKU 重复，请合并数量`)
       seen.add(item.skuId)
@@ -580,6 +586,12 @@ const scenarioSalesType = computed(() => draft.document.business?.salesChannel =
 const filteredOrders = computed(() => [...new Map(options.value.orders.filter(order => order.customerId === draft.customerId
   && (!scenarioSalesType.value || editingId.value != null || order.salesType === scenarioSalesType.value)).map(order => [order.id, order])).values()])
 const hiddenTypeOrders = computed(() => scenarioSalesType.value && editingId.value == null ? new Set(options.value.orders.filter(order => order.customerId === draft.customerId && order.salesType !== scenarioSalesType.value).map(order => order.id)).size : 0)
+const sourceNeedingSku = computed(() => options.value.orders.find(order => order.id === draft.sourceOrderId
+  && Number(order.customerSubmittedWithoutHold) === 1 && !order.skuId && (order.skuQuantity ?? 0) > 0))
+const lineSkuOptions = computed(() => sourceNeedingSku.value
+  ? options.value.skus.filter(sku => (sku.modelId ?? sku.productModelId) === sourceNeedingSku.value?.modelId)
+  : options.value.skus)
+
 function chooseSourceOrder(id?: number) {
   if (!id) return
   const sources = options.value.orders.filter(order => order.id === id)
@@ -590,6 +602,12 @@ function chooseSourceOrder(id?: number) {
   if (draft.document.business) draft.document.business.orderSource = 'EXISTING_ORDER'
   if (source.agentId && !options.value.agents.some(agent => agent.id === source.agentId))
     options.value.agents.push({ id: source.agentId, code: '', name: source.agentName || '原订单所属客户' })
+  if (sourceNeedingSku.value) {
+    draft.items = [{ ...newItem(), quantity: source.skuQuantity! }]
+    optionKeyword.value = ''
+    void loadOptions()
+    return
+  }
   draft.items = sources.filter(order => order.skuId && (order.skuQuantity ?? 0) > 0).map(order => {
     if (!options.value.skus.some(sku => sku.id === order.skuId)) options.value.skus.push({ id: order.skuId!, modelId: order.modelId, skuCode: order.skuCode || '', productName: order.productName || '', specification: order.specification, enabled: order.enabled })
     return { ...(draft.items.find(item => item.skuId === order.skuId) || newItem()), skuId: order.skuId!, quantity: order.skuQuantity! }
@@ -965,7 +983,9 @@ async function loadOptions() {
   catch (error) { if (version === optionLoadVersion) optionsError.value = message(error, 'PI 基础资料加载失败') }
   finally { if (version === optionLoadVersion) optionsBusy.value = false }
 }
-async function openCreate(mode: 'new' | 'locks' = 'new') {
+async function openCreate(mode: 'new' | 'locks' = 'new', lockSelection?: {
+  customerId: number; customerName?: string; lines: Array<{ lock: PiLockOption; quantity?: number }>
+}) {
   if (!canWrite.value || !canCreateInScope.value || restoringDraft.value || createVisible.value) return
   initializingDraft = true
   customerLoadVersion++; customerBusy.value = false; customerLoadFailed.value = false
@@ -987,6 +1007,14 @@ async function openCreate(mode: 'new' | 'locks' = 'new') {
     draft.document.business.orderSource = 'NEW_BUSINESS'
   }
   if (fromLocks.value) draft.items = []
+  if (lockSelection) {
+    // 首次显示和本机自动保存均使用完整锁定明细，基础资料请求慢时也能看到已选商品。
+    draft.customerId = lockSelection.customerId
+    if (!options.value.customers.some(customer => customer.id === lockSelection.customerId))
+      options.value.customers.push({ id: lockSelection.customerId, code: '', name: lockSelection.customerName || '锁定客户' })
+    lockKeyword.value = ''
+    for (const line of lockSelection.lines) addLock(line.lock, line.quantity)
+  }
   resetDraftWizard(); beginLocalDraft(); createError.value = ''; optionKeyword.value = ''; createVisible.value = true
   await nextTick(); initializingDraft = false; await loadOptions()
 }
@@ -1305,22 +1333,17 @@ async function applyIntent() {
         const lock = result.records.find(row => row.id === source.lockId)
         return { lock, quantity: source.quantity, lockNo: source.lockNo }
       })) : []
-      if (createVisible.value || restoringDraft.value) return
-      await openCreate('locks')
-      if (!createVisible.value || !customerId) return
-      if (!options.value.customers.some(item => item.id === customerId)) options.value.customers.push({ id: customerId, code: '', name: intent.customerName || '锁定客户' })
-      lockKeyword.value = ''
-      draft.customerId = customerId
-      await nextTick()
-      void chooseCustomer(customerId)
+      if (!customerId || !sources.length) { ElMessage.warning(tr('请重新核对锁定客户、SKU 及剩余数量')); return }
       const unavailable = sources.find(source => !source.lock || (source.quantity ?? 1) > source.lock.remainingQty)
       if (unavailable) {
         ElMessage.warning(tr("锁定 {value0} 的可转数量已变化，请重新选择来源和数量", { value0: unavailable.lockNo }))
         return
       }
-      for (const { lock, quantity } of sources) {
-        if (lock) addLock(lock, quantity)
-      }
+      if (createVisible.value || restoringDraft.value) return
+      const lines = sources.flatMap(({ lock, quantity }) => lock ? [{ lock, quantity }] : [])
+      await openCreate('locks', { customerId, customerName: intent.customerName, lines })
+      if (!createVisible.value) return
+      void chooseCustomer(customerId)
       if (!hasModelLockSource.value) await loadLocks()
     } else {
       await openCreate('new')
@@ -1599,10 +1622,10 @@ onBeforeUnmount(() => {
           </el-table-column>
         </el-table>
       </section>
-                <div v-if="!draft.items.length" class="pi-inline-empty">{{ tr("还没有商品，请先选择来源锁定。") }}</div>
+                <div v-if="!draft.items.length" class="pi-inline-empty">{{ tr(fromLocks ? "还没有商品，请先选择来源锁定。" : draft.sourceOrderId ? "该来源订单尚无可带入的商品明细。" : "请添加商品并选择 SKU。") }}</div>
                 <article v-for="(item, index) in draft.items" :key="item.key" class="pi-item-card">
                   <div class="pi-item-heading"><span>{{ trInline("商品") }} {{ String(index + 1).padStart(2, '0') }}</span><el-button text type="danger" :disabled="fixedItems && !editingRevision || draft.items.length === 1" :aria-label="tr('移除第') + (index + 1) + tr('行商品')" @click="removeItem(index)">{{ tr("移除") }}</el-button></div>
-                  <el-form-item :label='tr("SKU / 商品 / 规格")' required :data-draft-field="'sku-' + item.key" :error="fieldError('sku-' + item.key)"><el-select v-model="item.skuId" @change="item.imageAttachmentId = undefined" :disabled="fixedItems" filterable :aria-label="tr('第') + (index + 1) + tr('行 SKU')" :placeholder='tr("搜索或选择 SKU")'><el-option v-for="sku in options.skus" :key="sku.id" :value="sku.id" :disabled="sku.enabled === false || draft.items.some(other => other.key !== item.key && other.skuId === sku.id)" :label="sku.skuCode + ' · ' + sku.productName + (sku.specification ? ' · ' + sku.specification : '')" /></el-select></el-form-item>
+                  <el-form-item :label='tr("SKU / 商品 / 规格")' required :data-draft-field="'sku-' + item.key" :error="fieldError('sku-' + item.key)"><el-select v-model="item.skuId" @change="item.imageAttachmentId = undefined" :disabled="fixedItems && !sourceNeedingSku" filterable :aria-label="tr('第') + (index + 1) + tr('行 SKU')" :placeholder='tr("搜索或选择 SKU")'><el-option v-for="sku in lineSkuOptions" :key="sku.id" :value="sku.id" :disabled="sku.enabled === false || draft.items.some(other => other.key !== item.key && other.skuId === sku.id)" :label="sku.skuCode + ' · ' + sku.productName + (sku.specification ? ' · ' + sku.specification : '')" /></el-select></el-form-item>
                   <div class="pi-item-values">
                     <el-form-item :label='tr("数量")' required :data-draft-field="'quantity-' + item.key" :error="fieldError('quantity-' + item.key)"><el-input-number v-model="item.quantity" :disabled="fixedItems && !editingRevision" :aria-label="tr('第') + (index + 1) + tr('行数量')" :min="1" :max="2147483647" :precision="0" controls-position="right" /></el-form-item>
                     <el-form-item :label='tr("单位")' :data-draft-field="'unit-' + item.key" :error="fieldError('unit-' + item.key)"><el-input v-model="item.unit" maxlength="32" :aria-label="tr('第') + (index + 1) + tr('行单位')" /></el-form-item>

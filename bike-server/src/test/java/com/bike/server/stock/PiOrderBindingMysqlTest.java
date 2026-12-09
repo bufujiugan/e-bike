@@ -46,6 +46,43 @@ class PiOrderBindingMysqlTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void customerOrderKeepsChosenSkuAndUsesOriginalOrderAfterPayment(boolean skuChosenAtSubmission) throws Exception {
+        try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
+            install(f);
+            var portal = f.session.getMapper(com.bike.server.customer.CustomerPortalMapper.class);
+            long orderId = f.tx(() -> {
+                var request = new com.bike.server.order.SalesOrderCreateRequest(1L, null, 4L, 1, null, null, "EUROPE");
+                f.orders.insertOrder("SO-CUSTOMER", request, 1L);
+                f.orders.insertItem("SO-CUSTOMER", request);
+                long id = f.orders.selectByNo("SO-CUSTOMER").getId();
+                Long skuId = skuChosenAtSubmission ? 10L : null;
+                if (skuId != null) assertThat(portal.updateSelectedOrderSku(id, skuId)).isOne();
+                var submitted = new com.bike.server.customer.CustomerPortalService.OrderRequest(
+                        "customer-sku-order", 4L, 1, null, null, skuId);
+                portal.insertSubmission(id, 1L, 1L, submitted, null);
+                assertThat(portal.selectSubmission(1L, submitted.requestId()).skuId()).isEqualTo(skuId);
+                return id;
+            });
+            var option = f.tx(() -> f.session.getMapper(PiMapper.class).selectOrderOptions("SO-CUSTOMER")).getFirst();
+            assertThat(((Number)option.get("skuQuantity")).intValue()).isOne();
+            if (skuChosenAtSubmission) assertThat(((Number)option.get("skuId")).longValue()).isEqualTo(10L);
+            var pi = f.tx(() -> f.pis.create(request(orderId, 1)));
+            assertThat(pi.getFulfillment().getFirst().skuId()).isEqualTo(10L);
+            PaymentPriorityMysqlTest.install(f, null);
+            f.tx(() -> f.pis.confirm(pi.getId()));
+            assertThat(count(f, "reservedQuantity")).isZero();
+            var receipt = new PiPaymentRequest("customer-sku-paid", new BigDecimal("100"), "CNY", null, null, null);
+            f.tx(() -> f.pis.recordPayment(pi.getId(), receipt));
+            var paid = f.tx(() -> f.pis.recordPayment(pi.getId(), receipt));
+            assertThat(paid.getFulfillment().getFirst().orderId()).isEqualTo(orderId);
+            assertThat(paid.getFulfillment().getFirst().reservationStatus()).isEqualTo("PAID_HELD");
+            assertThat(count(f, "orderCount")).isOne();
+            assertThat(count(f, "reservedQuantity")).isOne();
+        }
+    }
+
     @Test void originalFiveUnitsAreLinkedConfirmedAndRetainedWithoutDuplicateOrderOrReceipt() throws Exception {
         try (var f = new SkuCommitmentMysqlTest.Fixture(true)) {
             install(f);

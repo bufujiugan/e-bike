@@ -144,7 +144,32 @@ const models = ref<Model[]>([])
 const submitting = ref(false)
 const submitVisible = ref(false)
 const submitLoading = ref(false)
-const form = reactive({ requestId: createUuid(), modelId: undefined as number | undefined, quantity: 1, plannedShipDate: '', remark: '' })
+type OrderSku = { id: number; skuCode: string; productName: string; specification?: string }
+const orderSkus = ref<OrderSku[]>([])
+const orderSkusBusy = ref(false)
+const orderSkusError = ref(false)
+const skuReload = ref(0)
+const form = reactive({ skuId: undefined as number | undefined, requestId: createUuid(), modelId: undefined as number | undefined, quantity: 1, plannedShipDate: '', remark: '' })
+
+watch([() => form.modelId, skuReload], async ([modelId], _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  form.skuId = undefined
+  orderSkus.value = []
+  orderSkusError.value = false
+  orderSkusBusy.value = !!modelId
+  if (!modelId) return
+  try {
+    const { data } = await api.get<{ data: OrderSku[] }>('/api/customer/order-skus', { params: { modelId } })
+    if (!current) return
+    orderSkus.value = data.data
+    if (data.data.length === 1) form.skuId = data.data[0].id
+  } catch (cause) {
+    if (current) { orderSkusError.value = true; ElMessage.error(tr(customerStatusError(cause, '规格加载失败'))) }
+  } finally {
+    if (current) orderSkusBusy.value = false
+  }
+}, { flush: 'sync' })
 
 async function openOrder() {
   Object.assign(form, { requestId: createUuid(), modelId: undefined, quantity: 1, plannedShipDate: '', remark: '' })
@@ -165,6 +190,10 @@ async function submit() {
   if (submitting.value || submitLoading.value) return
   if (!form.modelId) {
     ElMessage.warning(tr('请选择车型'))
+    return
+  }
+  if (orderSkusBusy.value || orderSkusError.value || orderSkus.value.length && !form.skuId) {
+    ElMessage.warning(tr('请选择 SKU'))
     return
   }
   submitting.value = true
@@ -407,12 +436,18 @@ onBeforeUnmount(() => { listVersion++; detailVersion++ })
             <el-option v-for="item in models" :key="item.id" :value="item.id" :label="tr('{name}（可订 {quantity} 台）', { name: item.name, quantity: item.availableQty })" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="form.modelId" label="SKU" :required="orderSkus.length > 0">
+          <el-select v-model="form.skuId" filterable :loading="orderSkusBusy" :disabled="submitting" :placeholder="tr('选择该车型的 SKU')">
+            <el-option v-for="sku in orderSkus" :key="sku.id" :value="sku.id" :label="[sku.skuCode, sku.productName, sku.specification].filter(Boolean).join(' · ')" />
+          </el-select>
+          <el-button v-if="orderSkusError" link @click="skuReload++">{{ tr('重新查询') }}</el-button>
+        </el-form-item>
         <el-form-item :label="tr('订购数量')" required><el-input-number v-model="form.quantity" :min="1" :max="100000" :precision="0" :disabled="submitting" /></el-form-item>
         <el-form-item :label="tr('期望发货日期')"><el-date-picker v-model="form.plannedShipDate" type="date" value-format="YYYY-MM-DD" :disabled="submitting" /></el-form-item>
         <el-form-item :label="tr('备注')"><el-input v-model="form.remark" type="textarea" :maxlength="500" show-word-limit :disabled="submitting" /></el-form-item>
         <div class="customer-actions">
           <el-button :disabled="submitting" @click="submitVisible = false">{{ tr('取消') }}</el-button>
-          <el-button type="primary" native-type="submit" :loading="submitting" :disabled="submitLoading">{{ tr('确认提交') }}</el-button>
+          <el-button type="primary" native-type="submit" :loading="submitting" :disabled="submitLoading || orderSkusBusy || orderSkusError">{{ tr('确认提交') }}</el-button>
         </div>
       </el-form>
     </el-dialog>

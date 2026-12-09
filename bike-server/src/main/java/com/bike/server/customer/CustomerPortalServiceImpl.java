@@ -35,6 +35,7 @@ public class CustomerPortalServiceImpl implements CustomerPortalService {
         return companies.getFirst();
     }
     @Override public List<Model> listModels() { getCompany(); return mapper.selectModels(); }
+    @Override public List<OrderSku> listOrderSkus(long modelId) { getCompany(); return mapper.listOrderSkus(modelId); }
     @Override public PageResponse<Order> listOrders(long page) {
         long customerId = getCompany().id(), current = Math.min(100000, Math.max(1, page));
         return new PageResponse<>(mapper.selectOrders(customerId, (current - 1) * 20), current, 20, mapper.countOrders(customerId));
@@ -49,7 +50,7 @@ public class CustomerPortalServiceImpl implements CustomerPortalService {
         Submission previous = mapper.selectSubmission(userId, request.requestId());
         if (previous != null) {
             if (previous.customerId() != customerId || previous.modelId() != request.modelId()
-                    || previous.quantity() != request.quantity() || !Objects.equals(previous.plannedShipDate(), request.plannedShipDate())
+                    || !Objects.equals(previous.skuId(), request.skuId()) || previous.quantity() != request.quantity() || !Objects.equals(previous.plannedShipDate(), request.plannedShipDate())
                     || !Objects.equals(previous.remark(), remark))
                 throw new BusinessException("CUSTOMER_ORDER_CONFLICT", "同一提交标识不能用于不同订单内容");
             return mapper.selectOrder(previous.orderId());
@@ -60,7 +61,10 @@ public class CustomerPortalServiceImpl implements CustomerPortalService {
         String orderNo = "SO" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT);
         if (orders.insertOrder(orderNo, input, userId) != 1 || orders.insertItem(orderNo, input) != 1) throw failed();
         var created = orders.selectByNo(orderNo);
-        if (created == null || orders.updateStatus(created.getId(), "PENDING") != 1
+        if (created == null) throw failed();
+        if (request.skuId() != null && mapper.updateSelectedOrderSku(created.getId(), request.skuId()) != 1)
+            throw new BusinessException("ORDER_SKU_MISMATCH", "请选择当前车型的有效 SKU");
+        if (orders.updateStatus(created.getId(), "PENDING") != 1
                 || mapper.insertSubmission(created.getId(), userId, customerId, request, remark) != 1
                 || orders.insertOperationLog("ORDER_CREATE", orderNo, "客户提交订单", userId, CurrentOperator.username(),
                     null, "PENDING", CurrentOperator.clientIp(), remark) != 1) throw failed();

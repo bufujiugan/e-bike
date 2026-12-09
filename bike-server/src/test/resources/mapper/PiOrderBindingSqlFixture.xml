@@ -8,6 +8,6 @@
   <select id="orderCount" resultType="long">SELECT COUNT(*) FROM bike_sales_order</select>
   <select id="linkCount" resultType="long">SELECT COUNT(*) FROM bike_pi_order_link</select>
   <select id="sourcePiCount" resultType="long">SELECT COUNT(*) FROM bike_pi WHERE source_order_id=#{orderId}</select>
-  <select id="reservedQuantity" resultType="long">SELECT SUM(reserved_qty) FROM bike_order_reservation</select>
+  <select id="reservedQuantity" resultType="long">SELECT COALESCE(SUM(reserved_qty),0) FROM bike_order_reservation</select>
   <select id="paymentCount" resultType="long">SELECT COUNT(*) FROM bike_pi_payment</select>
 </mapper>

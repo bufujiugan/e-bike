@@ -102,7 +102,11 @@ public class PiBusinessServiceImpl implements PiBusinessService {
             for(var line:matching) {
                 if (line.remainingQty() == 0) continue;
                 var reservation=reservations.selectForUpdate(line.orderId());
-                if(reservation==null||"RELEASED".equals(reservation.holdMode()))return false;
+                if (reservation == null) {
+                    // 客户直接下单只记录规格，收款或授信达标后才首次占库。
+                    if (!Objects.equals(pi.getSourceOrderId(), line.orderId()) || !"NONE".equals(line.reservationStatus())
+                            || items.size() != 1 || lines.size() != 1) return false;
+                } else if ("RELEASED".equals(reservation.holdMode())) return false;
             }
             int owned=matching.stream().filter(l->Set.of("PAID_HELD","CREDIT_HELD").contains(l.reservationStatus())).mapToInt(PiFulfillmentLine::remainingQty).sum();
             if(inventory.selectFulfillmentSnapshot(item.getSkuId(),0).availableForOrder()+owned<remaining)return false;
@@ -136,7 +140,8 @@ public class PiBusinessServiceImpl implements PiBusinessService {
             for (var line : lines) {
                 if (line.remainingQty() > 0 && !Set.of("PAID_HELD", "CREDIT_HELD").contains(line.reservationStatus())
                         && upgraded.add(line.orderId())) {
-                    upgradeReservation(pi, line.orderId(), credit);
+                    if ("NONE".equals(line.reservationStatus())) createReservationForOrder(pi, items.getFirst(), line.orderId(), credit);
+                    else upgradeReservation(pi, line.orderId(), credit);
                     if (Set.of("DRAFT","PENDING").contains(line.status()) && orders.updateStatus(line.orderId(),"CONFIRMED") != 1)
                         fail("PI_RESERVATION_FAILED","已收款订单确认失败");
                 }
@@ -171,13 +176,18 @@ public class PiBusinessServiceImpl implements PiBusinessService {
         var request=new SalesOrderCreateRequest(pi.getCustomerId(),pi.getAgentId(),item.getProductModelId(),item.getQuantity(),pi.getPlannedShipDate(),(credit?"PI后付款授权履约：":"PI收款后履约：")+pi.getPiNo(),
                 com.bike.server.order.SalesType.ofPi(pi.getTradeType(),business==null?null:business.salesChannel(),business==null?null:business.domesticShipment()));
         if(orders.insertOrder(no,request,CurrentOperator.id())!=1||orders.insertItem(no,request)!=1)fail("PI_RESERVATION_FAILED","履约订单创建失败");
-        long orderId=orders.selectByNo(no).getId();String lockNo="LK"+UUID.randomUUID().toString().replace("-","").substring(0,16).toUpperCase();
+        long orderId=orders.selectByNo(no).getId();
+        createReservationForOrder(pi, item, orderId, credit);
+        if (series.link(pi.getId(),orderId,credit?"CREDIT_PI":"PAID_PI")!=1 || orders.updateStatus(orderId,"CONFIRMED")!=1)
+            fail("PI_RESERVATION_FAILED","按仓库存占用创建失败");
+    }
+    private void createReservationForOrder(PiView pi, PiItemView item, long orderId, boolean credit) {
+        String lockNo="LK"+UUID.randomUUID().toString().replace("-","").substring(0,16).toUpperCase();
         if((credit?profileMapper.insertCreditSource(pi.getId(),item.getSkuId(),item.getQuantity(),lockNo,CurrentOperator.id()):mapper.insertPaidSource(pi.getId(),item.getSkuId(),item.getQuantity(),lockNo,CurrentOperator.id()))!=1)fail("PI_RESERVATION_FAILED","收款占用来源保存失败");
         Long lockId = mapper.selectLockId(lockNo);
         if (lockId == null) fail("PI_RESERVATION_FAILED", "收款占用来源读取失败");
         if((credit?profileMapper.insertCreditReservation(orderId,lockId,pi.getId(),CurrentOperator.id()):mapper.insertPaidReservation(orderId,lockId,pi.getId(),CurrentOperator.id()))!=1
-                ||inventory.insertReservationItem(orderId,item.getSkuId(),item.getQuantity())!=1
-                ||series.link(pi.getId(),orderId,credit?"CREDIT_PI":"PAID_PI")!=1||orders.updateStatus(orderId,"CONFIRMED")!=1)
+                ||inventory.insertReservationItem(orderId,item.getSkuId(),item.getQuantity())!=1)
             fail("PI_RESERVATION_FAILED","按仓库存占用创建失败");
     }
     public boolean hasReservedStock(PiView pi) {

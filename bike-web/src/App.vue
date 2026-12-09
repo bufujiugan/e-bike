@@ -557,6 +557,7 @@ function canRenewOrderReservation(row: string[]) {
 function continueLockToPi() {
   const salesType = lockOrderForm.salesType
   if (salesType !== 'EXPORT' && salesType !== 'EUROPE') return
+  if (!lockOrderForm.customerId) { ElMessage.warning(tr('请选择订单客户')); return }
   if (choosingModelSku.value && !validModelTransfer.value || canSelectLockSources.value && !validLockSources.value) return
   const customer = masterOptions.customers.find((item: { id: number }) => item.id === lockOrderForm.customerId) as { name?: string } | undefined
   const sources = canSelectLockSources.value
@@ -1770,7 +1771,7 @@ async function submitPrimaryAction() {
             <el-button @click="lockOrderVisible = false">{{ tr("取消") }}</el-button>
             <el-button v-if="lockOrderForm.salesType === 'DOMESTIC'" type="primary" :loading="lockOrderSubmitting"
               :disabled="canMergeLockSources && !validLockSources" @click="submitLockOrder">{{ tr("创建内销订单") }}</el-button>
-            <el-button v-else type="primary" :disabled="!lockOrderForm.salesType || choosingModelSku && !validModelTransfer || canSelectLockSources && !validLockSources" @click="continueLockToPi">{{ lockOrderForm.salesType ? tr('前往生成 PI') : tr('请先选择去向') }}</el-button>
+            <el-button v-else type="primary" :disabled="!lockOrderForm.salesType || !lockOrderForm.customerId || choosingModelSku && !validModelTransfer || canSelectLockSources && !validLockSources" @click="continueLockToPi">{{ lockOrderForm.salesType ? tr('前往生成 PI') : tr('请先选择去向') }}</el-button>
           </div>
         </div>
       </template>

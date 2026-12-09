@@ -78,6 +78,7 @@ public interface PiMapper {
     Long lockOrder(@Param("id") long id);
     int countForOrder(@Param("id") long id);
     int countOrder(@Param("id") Long id, @Param("customerId") Long customerId, @Param("agentId") Long agentId);
+    int updateMissingCustomerOrderSku(@Param("orderId") long orderId, @Param("skuId") long skuId);
     List<PiOrderLine> selectOrderLines(@Param("orderId") long orderId);
     int updateStatus(@Param("id") long id, @Param("from") String from, @Param("status") String status,
             @Param("operatorId") Long operatorId, @Param("released") boolean released);

@@ -634,7 +634,10 @@ public class PiServiceImpl implements PiService {
         Map<Long, Long> requested = new TreeMap<>();
         for (PiCalculatedItem item : items) requested.merge(item.productModelId(), (long) item.quantity(), Long::sum);
         Map<Long, Long> ordered = new TreeMap<>();
-        for (PiOrderLine line : mapper.selectOrderLines(request.sourceOrderId())) {
+        var sourceLines = mapper.selectOrderLines(request.sourceOrderId());
+        for (PiOrderLine line : sourceLines) {
+            if (line.selectedSkuId() != null && (items.size() != 1 || !line.selectedSkuId().equals(items.getFirst().skuId())))
+                fail("ORDER_SKU_MISMATCH", "PI 商品必须与客户订单已选 SKU 一致");
             if (line.shippedQuantity() > 0) fail("ORDER_ALREADY_SHIPPED", "来源订单已有发货，不能补建 PI 门槛");
             ordered.merge(line.productModelId(), (long) line.quantity(), Long::sum);
         }
@@ -642,6 +645,10 @@ public class PiServiceImpl implements PiService {
         if (!requested.equals(ordered)) fail("ORDER_ITEMS_MISMATCH", "PI 的 SKU 所属车型及合计数量须与来源订单一致");
         if(skuInventory!=null) {
             var reserved=skuInventory.reservationItems(request.sourceOrderId());
+            if (reserved.isEmpty() && sourceLines.size() == 1 && sourceLines.getFirst().selectedSkuId() == null && items.size() == 1) {
+                // 只为无库存占用的客户旧单补录明确选定的规格，随 PI 草稿事务一起提交。
+                mapper.updateMissingCustomerOrderSku(request.sourceOrderId(), items.getFirst().skuId());
+            }
             if(!reserved.isEmpty()) {
                 Map<Long,Long> fixedSkus=new TreeMap<>(),requestedSkus=new TreeMap<>();
                 for(var item:reserved)fixedSkus.merge(item.skuId(),(long)item.orderedQty()-item.closedQty(),Long::sum);
