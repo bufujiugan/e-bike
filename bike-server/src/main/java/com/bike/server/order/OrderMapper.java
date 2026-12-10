@@ -13,6 +13,8 @@ public interface OrderMapper {
     default long count(String keyword, String status, Long agentId, List<String> salesTypes) { return count(keyword, status, agentId, salesTypes, List.of()); }
     default List<SalesOrderView> selectPage(String keyword, String status, Long agentId, long offset, long limit) { return selectPage(keyword, status, agentId, null, offset, limit); }
     default long count(String keyword, String status, Long agentId) { return count(keyword, status, agentId, null); }
+    boolean isCustomerOrderWithoutFactoryLink(@Param("id") long id);
+    int updateSalesChannel(@Param("id") long id, @Param("channel") OrderSalesChannel channel, @Param("salesType") String salesType);
     int assignSalesType(@Param("id") long id, @Param("salesType") String salesType);
     SalesOrderView selectById(@Param("id") long id);
     SalesOrderView selectByNo(@Param("orderNo") String orderNo);

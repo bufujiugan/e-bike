@@ -67,6 +67,11 @@ public class PiOrderBindingServiceImpl implements PiOrderBindingService {
         PiDocumentSnapshot document = document(pi);
         var business = document == null ? null : document.business();
         // 尚未填写出货仓与出货属性的早期草稿无法判断销售类型，确认前另有业务条款校验。
+        if (order.getSelectedSalesChannel() != null) {
+            order.getSelectedSalesChannel().requireMatchingPi(com.bike.server.order.SalesType.ofPi(pi.getTradeType(),
+                    business == null ? null : business.salesChannel(), business == null ? null : business.domesticShipment()), pi.getTradeType());
+            return;
+        }
         if (business == null) return;
         String expected = com.bike.server.order.SalesType.ofPi(pi.getTradeType(), business.salesChannel(), business.domesticShipment());
         if (!expected.equals(order.getSelectedSalesType()))

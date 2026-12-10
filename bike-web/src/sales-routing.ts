@@ -6,6 +6,14 @@ export const orderStatusLabels: Record<string, string> = { DRAFT: '草稿', PEND
 /** 订单销售去向：由经办人在锁定转单、建单或订单办理时明确选择，选定后不可修改。 */
 export type SalesType = 'DOMESTIC' | 'EXPORT' | 'EUROPE'
 
+export const salesChannels = {
+  CHINA_DOMESTIC: '国内内销',
+  CHINA_EXPORT: '国内外销',
+  CZECH_DOMESTIC: '欧洲内销',
+  CZECH_EXPORT: '欧洲外销',
+} as const
+export type OrderSalesChannel = keyof typeof salesChannels
+
 export const salesTypeOptions: Array<{ value: SalesType; title: string; menu: string; template: string; description: string }> = [
   { value: 'DOMESTIC', title: '内销 · 购销合同', menu: '销售订单 → 内销', template: '10.23金轮信德-广州塔威 购销合同', description: '生成内销订单，在订单办理第一步生成并核对购销合同，再确认订单。' },
   { value: 'EXPORT', title: '外销 · PI', menu: '销售订单 → 外销', template: '260728英国builtPI', description: '不直接生成订单；进入外销 PI，从这条锁定 / 订单生成 PI。' },

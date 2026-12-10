@@ -12,7 +12,7 @@ import PiWorkspace from './PiWorkspace.vue'
 import AppIcon from './AppIcon.vue'
 import OrderPurchaseContract from './OrderPurchaseContract.vue'
 import OrderSkuLines from './OrderSkuLines.vue'
-import { orderStatusLabels, salesTypeLabel, salesTypeOptions, type SalesIntent, type SalesType } from '../sales-routing'
+import { orderStatusLabels, salesTypeLabel, salesChannels, type OrderSalesChannel, type SalesIntent, type SalesType } from '../sales-routing'
 import OrderTransportFields from './OrderTransportFields.vue'
 import DomesticOrderFulfillment from './DomesticOrderFulfillment.vue'
 import { transportLabel, type TransportArrangement } from '../order-transport'
@@ -29,18 +29,22 @@ const contractPreparation = ref<{ available: boolean; reason?: string; hasLinked
 const contractError = ref('')
 // 本窗口内是否已下载过购销合同；仅用于确认前提醒，不作为出库门槛。
 const contractDownloaded = ref(false)
-const typeChoice = ref<SalesType | ''>(''), europeTradeType = ref<'DOMESTIC' | 'EXPORT'>('EXPORT'), typeSaving = ref(false)
+const typeChoice = ref<OrderSalesChannel | ''>(''), europeTradeType = ref<'DOMESTIC' | 'EXPORT' | ''>(''), typeSaving = ref(false)
 const salesType = computed<SalesType | null>(() => order.value?.salesType ?? null)
 const active = computed(() => Boolean(order.value) && !['CANCELLED', 'CLOSED'].includes(order.value.status))
 const beforeConfirm = computed(() => ['DRAFT', 'PENDING'].includes(order.value?.status))
-const canChooseType = computed(() => internal.value && hasPermission(props.context, 'ORDER_WRITE') && active.value && !salesType.value)
+const requiresChannelSelection = computed(() => active.value && (order.value?.requiresChannelSelection || !salesType.value))
+const savedChannel = computed<OrderSalesChannel | null>(() => order.value?.selectedSalesChannel ?? null)
+const channelLabel = computed(() => requiresChannelSelection.value ? '待选销售渠道'
+  : savedChannel.value ? salesChannels[savedChannel.value] : salesTypeLabel(salesType.value))
+const canChooseType = computed(() => internal.value && hasPermission(props.context, 'ORDER_WRITE') && requiresChannelSelection.value)
 const needsPi = computed(() => (salesType.value === 'EXPORT' || salesType.value === 'EUROPE') && !hasLinkedPi.value && active.value && order.value?.status !== 'SHIPPED')
 const canPrepareContract = computed(() => internal.value && hasPermission(props.context, 'ORDER_READ') && hasPermission(props.context, 'ORDER_WRITE'))
 const canGenerateContract = computed(() => canPrepareContract.value && hasPermission(props.context, 'ORDER_WRITE') && contractPreparation.value?.available === true)
 const hasLinkedPi = computed(() => (contractPreparation.value?.hasLinkedPi ?? order.value?.hasLinkedPi) === true)
 const canViewLinkedPi = computed(() => hasLinkedPi.value && hasPermission(props.context, 'PI_READ'))
 let version = 0
-const internal = computed(() => !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR'))
+const internal = computed(() => !hasRole(props.context, 'WEB_CUSTOMER') && !hasRole(props.context, 'WEB_AGENT') && !hasRole(props.context, 'PDA_OPERATOR'))
 const contractSection = ref<HTMLElement>()
 const transportForm = ref<{ $el: HTMLElement }>()
 const editingTransport = ref(false)
@@ -62,9 +66,9 @@ const time = (value?: string) => value ? value.replace('T', ' ').slice(0, 19) : 
 const nextStep = computed(() => {
   const current = order.value
   if (!current) return ''
-  if (active.value && !salesType.value) return tr('下一步：先选择本订单的销售类型。系统不会根据客户或币种判断内外销。')
+  if (requiresChannelSelection.value) return tr('下一步：先选择本订单的销售类型。系统不会根据客户或币种判断内外销。')
   if (needsPi.value) return tr('下一步：本订单为「{value0}」，请到对应菜单生成 PI 并关联本订单；PI 确认后订单随之确认。', {
-    value0: tr(salesTypeLabel(salesType.value)),
+    value0: tr(channelLabel.value),
   })
   if (beforeConfirm.value) return salesType.value === 'DOMESTIC'
     ? tr('下一步：先生成并核对购销合同，再核对客户、数量与库存占用，确认销售订单。')
@@ -79,11 +83,13 @@ async function load() {
   const current = ++version
   openingPiDetail.value = false
   busy.value = true; error.value = ''; lockError.value = ''; order.value = undefined; sourceLock.value = undefined
-  contractPreparation.value = undefined; contractError.value = ''; showPi.value = false; typeChoice.value = ''
+  contractPreparation.value = undefined; contractError.value = ''; showPi.value = false; typeChoice.value = ''; europeTradeType.value = ''
   try {
     const result = (await api.get(`/api/orders/by-no/${encodeURIComponent(props.orderNo)}`)).data.data
     if (current !== version) return
     order.value = result
+    if (result.selectedSalesChannel === 'CZECH_DOMESTIC') europeTradeType.value = 'DOMESTIC'
+    if (result.selectedSalesChannel === 'CZECH_EXPORT') europeTradeType.value = 'EXPORT'
     // 购销合同只在第一步（确认订单前）填写；确认后的出库页面不再加载合同。
     if (canPrepareContract.value && result.salesType === 'DOMESTIC' && ['DRAFT', 'PENDING'].includes(result.status)) {
       try {
@@ -116,20 +122,23 @@ async function confirm() {
 }
 async function chooseSalesType() {
   const selected = typeChoice.value
+  const current = version
   if (!canChooseType.value || !selected || typeSaving.value) return
-  try { await ElMessageBox.confirm(tr("将订单 {value0} 确定为「{value1}」？选定后不可修改。", { value0: order.value.orderNo, value1: tr(salesTypeLabel(selected)) }), tr('确定销售类型'), { type: 'warning' }) }
+  try { await ElMessageBox.confirm(tr("将订单 {value0} 确定为「{value1}」？选定后不可修改。", { value0: order.value.orderNo, value1: tr(salesChannels[selected]) }), tr('确定销售渠道'), { type: 'warning' }) }
   catch { return }
+  if (current !== version || typeSaving.value) return
   typeSaving.value = true
   try {
-    await api.post(`/api/orders/${order.value.id}/sales-type`, { salesType: selected })
-    ElMessage.success(tr("已确定为「{value0}」", { value0: tr(salesTypeLabel(selected)) })); emit('changed'); await load()
+    await api.post(`/api/orders/${order.value.id}/sales-channel`, { channel: selected })
+    ElMessage.success(tr("已确定为「{value0}」", { value0: tr(salesChannels[selected]) })); emit('changed'); await load()
   } catch (cause) { ElMessage.error(tr(api.isAxiosError(cause) ? cause.response?.data?.message ?? '销售类型保存失败，请刷新核对' : '销售类型保存失败，请刷新核对')) }
   finally { typeSaving.value = false }
 }
 function continuePi() {
   const current = order.value
   if (!current || (salesType.value !== 'EXPORT' && salesType.value !== 'EUROPE')) return
-  emit('continue-pi', { kind: 'order', salesType: salesType.value, europeTradeType: salesType.value === 'EUROPE' ? europeTradeType.value : undefined, orderId: current.id, orderNo: current.orderNo, customerId: current.customerId, customerName: current.customerName })
+  if (salesType.value === 'EUROPE' && !europeTradeType.value) return
+  emit('continue-pi', { kind: 'order', salesType: salesType.value, europeTradeType: salesType.value === 'EUROPE' ? europeTradeType.value || undefined : undefined, orderId: current.id, orderNo: current.orderNo, customerId: current.customerId, customerName: current.customerName })
 }
 async function viewPiDetail() {
   if (!canViewLinkedPi.value || openingPiDetail.value) return
@@ -189,7 +198,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         <div class="journey-heading">
           <div><span class="journey-eyebrow">{{ tr("当前办理订单") }}</span><h2>{{ order.orderNo }}</h2><p>{{ order.customerName }} · {{ order.modelName }}</p></div>
           <div class="journey-heading-actions">
-            <el-tag :type="salesType ? 'success' : 'warning'">{{ tr(salesTypeLabel(salesType)) }}</el-tag>
+            <el-tag :type="salesType ? 'success' : 'warning'">{{ tr(channelLabel) }}</el-tag>
             <el-tag>{{ tr(orderStatusLabels[order.status] ?? order.status) }}</el-tag>
             <el-button v-if="canViewLinkedPi" type="primary" :loading="openingPiDetail" @click="viewPiDetail">{{ tr("查看详情") }}</el-button>
             <el-button :loading="busy" :disabled="editingTransport || saving" @click="load">{{ tr("刷新进度") }}</el-button>
@@ -201,20 +210,19 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         <OrderSkuLines v-if="order.skuLines?.length" :lines="order.skuLines" :sources="order.lockSources" />
         <el-alert v-if="!showDomesticFulfillment || !active" :title="nextStep" type="info" :closable="false" show-icon />
         <el-alert v-if="order.status === 'CANCELLED' && order.remark?.startsWith('自动取消：')" :title='tr("订单已自动取消")' :description="order.remark" type="warning" :closable="false" show-icon />
-        <section v-if="active && !salesType" class="journey-step-card" :aria-label='tr("选择销售类型")'>
-          <h3>{{ tr("选择销售类型") }}</h3>
-          <p>{{ tr("本订单尚未确定内销或外销。请按实际业务选择，选定后不可修改；内销生成购销合同，外销与欧洲在对应菜单办理 PI。") }}</p>
-          <div class="lock-sales-types" role="radiogroup" :aria-label='tr("销售类型")'>
-            <button v-for="option in salesTypeOptions" :key="option.value" type="button" role="radio" :aria-checked="typeChoice === option.value" :class="{ active: typeChoice === option.value }" :disabled="!canChooseType" @click="typeChoice = option.value"><strong>{{ tr(option.title) }}</strong><small>{{ tr(option.menu) }} {{ trInline("· 模板：") }}{{ option.template }}</small><span>{{ option.value === 'DOMESTIC' ? tr('在本窗口生成并核对购销合同，再确认订单。') : tr('确定后前往对应菜单生成 PI 并关联本订单。') }}</span></button>
-          </div>
-          <el-button v-if="canChooseType" type="primary" :loading="typeSaving" :disabled="!typeChoice" @click="chooseSalesType">{{ tr("确定销售类型") }}</el-button>
-          <el-alert v-else :title='tr("请联系有订单维护权限的业务员选择销售类型。")' type="warning" :closable="false" />
+        <section v-if="requiresChannelSelection" class="journey-step-card">
+          <h3>{{ tr('选择销售渠道') }}</h3>
+          <el-radio-group v-model="typeChoice" :disabled="!canChooseType || typeSaving" :aria-label="tr('选择销售渠道')" class="channel-options">
+            <el-radio v-for="(label, channel) in salesChannels" :key="channel" :value="channel" border>{{ tr(label) }}</el-radio>
+          </el-radio-group>
+          <div v-if="canChooseType"><el-button type="primary" :loading="typeSaving" :disabled="!typeChoice" @click="chooseSalesType">{{ tr('确定销售渠道') }}</el-button></div>
+          <el-alert v-else :title="tr('请联系有订单维护权限的业务员选择销售类型。')" type="warning" :closable="false" />
         </section>
         <section v-else-if="needsPi" class="journey-step-card">
           <h3>{{ salesType === 'EXPORT' ? tr('外销 · PI') : tr('欧洲 · PI') }}</h3>
           <p>{{ trInline("本订单不生成国内购销合同。请到「") }}{{ salesType === 'EXPORT' ? tr('销售订单 → 外销') : tr('欧洲销售与交付 → 正常 PI 销售') }}{{ trInline("」新建 PI 并关联本订单，单据使用") }} {{ salesType === 'EXPORT' ? tr('260728英国builtPI') : 'France_1104_PI' }} {{ trInline("模板。") }}</p>
-          <el-radio-group v-if="salesType === 'EUROPE'" v-model="europeTradeType" :aria-label='tr("欧洲贸易类型")'><el-radio-button value="DOMESTIC">{{ tr("欧洲内销") }}</el-radio-button><el-radio-button value="EXPORT">{{ tr("欧洲外销") }}</el-radio-button></el-radio-group>
-          <div class="journey-actions"><el-button v-if="hasPermission(context, 'PI_WRITE')" type="primary" @click="continuePi">{{ tr("前往生成 PI 并关联本订单") }}</el-button></div>
+          <el-radio-group v-if="salesType === 'EUROPE' && !savedChannel" v-model="europeTradeType" :aria-label='tr("欧洲贸易类型")'><el-radio-button value="DOMESTIC">{{ tr("欧洲内销") }}</el-radio-button><el-radio-button value="EXPORT">{{ tr("欧洲外销") }}</el-radio-button></el-radio-group>
+          <div class="journey-actions"><el-button v-if="hasPermission(context, 'PI_WRITE')" type="primary" :disabled="salesType === 'EUROPE' && !europeTradeType" @click="continuePi">{{ tr("前往生成 PI 并关联本订单") }}</el-button></div>
         </section>
         <section ref="contractSection" v-else-if="salesType === 'DOMESTIC' && beforeConfirm" class="journey-step-card">
           <h3>{{ tr("第一步：生成购销合同，再确认订单") }}</h3>
@@ -230,7 +238,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
         <p v-if="['CONFIRMED','PARTIAL_SHIPPED'].includes(order.status)">{{ trInline("PDA：进入「出库」，选择客户「") }}{{ order.customerName }}{{ trInline("」，搜索订单「") }}{{ order.orderNo }}{{ trInline("」，核对后扫描整车总码。") }}<template v-if="hasLinkedPi">{{ tr("已关联 PI 的订单仍需完成原 PI 的确认、到账登记与发货放行。") }}</template></p>
         <PiWorkspace v-if="showPi && canViewLinkedPi" ref="piWorkspace" :context="context" :linked-order-id="order.id" :allow-create="false" />
         <el-descriptions :title='tr("订单与来源")' :column="1" border>
-          <el-descriptions-item :label='tr("销售类型")'>{{ tr(salesTypeLabel(salesType)) }}<template v-if="salesType && !order.selectedSalesType"> {{ tr("（按已关联单据归类）") }}</template></el-descriptions-item>
+          <el-descriptions-item :label='tr("销售类型")'>{{ tr(channelLabel) }}<template v-if="salesType && !order.selectedSalesType"> {{ tr("（按已关联单据归类）") }}</template></el-descriptions-item>
           <el-descriptions-item v-if="internal" :label='tr("购销合同方")'>{{ order.purchaseContractParty === 'YINSANHUAN' ? tr('银三环') : order.purchaseContractParty || tr('未登记') }}</el-descriptions-item>
           <el-descriptions-item v-if="internal" :label='tr("购销合同号")'><PurchaseContractNumber :value="order.purchaseContractNo" /></el-descriptions-item>
           <el-descriptions-item v-if="!order.domesticSkuOrder" :label='tr("来源锁定")'>
@@ -282,6 +290,7 @@ watch(() => props.orderNo, () => { showPi.value = false; showContract.value = fa
 </template>
 
 <style scoped>
+.channel-options{display:flex;gap:8px;margin:12px 0 16px}.channel-options :deep(.el-radio){min-height:44px;margin:0}
 .journey-heading-actions{flex-wrap:wrap}.journey-heading-actions .el-button+.el-button{margin-left:0}
 .journey-transport-form{margin:16px 0;padding:16px;border:1px solid var(--el-border-color);border-radius:8px}
 .transport-remark{white-space:pre-wrap}

@@ -75,6 +75,7 @@ public interface PiMapper {
     int countEnabledAgent(@Param("id") Long id);
     PiSkuSnapshot selectEnabledSku(@Param("id") Long id);
     PiImageService.StoredImage selectSkuImage(@Param("skuId") long skuId,@Param("imageId") String imageId);
+    com.bike.server.order.OrderSalesChannel selectOrderSalesChannel(@Param("id") long id);
     Long lockOrder(@Param("id") long id);
     int countForOrder(@Param("id") long id);
     int countOrder(@Param("id") Long id, @Param("customerId") Long customerId, @Param("agentId") Long agentId);

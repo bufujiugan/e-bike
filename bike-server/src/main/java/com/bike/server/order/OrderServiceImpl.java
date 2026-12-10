@@ -135,6 +135,33 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    public SalesOrderView confirmSalesChannel(long id, OrderSalesChannel channel) {
+        requireWrite();
+        SalesOrderView order = orderMapper.selectForUpdate(id);
+        if (order == null) throw new BusinessException("ORDER_NOT_FOUND", "订单不存在");
+        checkAgentScope(order);
+        if (channel == null) throw new BusinessException("ORDER_CHANNEL_REQUIRED", "请选择销售渠道");
+        if (channel == order.getSelectedSalesChannel()) return enrichDetails(order);
+        enrichDetails(order);
+        if (!order.isRequiresChannelSelection() || orderMapper.updateSalesChannel(id, channel, channel.salesType()) != 1) {
+            throw new BusinessException("ORDER_SALES_TYPE_LOCKED", "订单渠道或关联单据已变化，请刷新核对");
+        }
+        orderMapper.insertOperationLog("ORDER_UPDATE", order.getOrderNo(), "确定销售渠道", CurrentOperator.id(),
+                CurrentOperator.username(), order.getStatus(), order.getStatus(), CurrentOperator.clientIp(), channel.label());
+        return get(id);
+    }
+
+    private boolean requiresChannelSelection(SalesOrderView order) {
+        if (order.getSelectedSalesChannel() != null || "CANCELLED".equals(order.getStatus()) || "CLOSED".equals(order.getStatus())) return false;
+        if (order.getSalesType() == null) return true;
+        // 旧版客户单可能只保存了“欧洲”大类；尚未办理单据时允许重新选择完整渠道。
+        return SalesType.EUROPE.equals(order.getSelectedSalesType()) && "PENDING".equals(order.getStatus())
+                && order.getShippedQty() == 0 && !Boolean.TRUE.equals(order.getHasLinkedPi())
+                && order.getPurchaseContractNo() == null && orderMapper.isCustomerOrderWithoutFactoryLink(order.getId());
+    }
+
+    @Override
+    @Transactional
     public SalesOrderView update(long id, SalesOrderCreateRequest request) {
         requireWrite();
         if (guard != null) guard.lock();
@@ -262,6 +289,7 @@ public class OrderServiceImpl implements OrderService {
                 order.setPurchaseContractNo(contract.purchaseContractNo());
             }
         }
+        order.setRequiresChannelSelection(requiresChannelSelection(order));
         redactReservationForAgent(order);
         return order;
     }

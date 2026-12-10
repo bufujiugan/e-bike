@@ -583,9 +583,20 @@ function closeDraft(done?: () => void) {
 }
 // 销售入口只能关联同一销售类型的订单；待选类型订单须先在订单办理中选择类型。
 const scenarioSalesType = computed(() => draft.document.business?.salesChannel === 'CHINA_SALES' ? 'EXPORT' : draft.document.business?.salesChannel === 'CZECH_PI' ? 'EUROPE' : undefined)
+function matchesOrderChannel(order: import('../pi-api').PiOrderOption) {
+  if (order.selectedSalesChannel) {
+    if (order.selectedSalesChannel === 'CHINA_DOMESTIC') return false
+    const business = draft.document.business
+    const europe = scenarioSalesType.value ? scenarioSalesType.value === 'EUROPE' : business?.domesticShipment === false
+    const scenario = europe ? (draft.tradeType === 'DOMESTIC' ? 'CZECH_DOMESTIC' : 'CZECH_EXPORT')
+      : draft.tradeType === 'EXPORT' ? 'CHINA_EXPORT' : 'CHINA_DOMESTIC'
+    return order.selectedSalesChannel === scenario
+  }
+  return !scenarioSalesType.value || order.salesType === scenarioSalesType.value
+}
 const filteredOrders = computed(() => [...new Map(options.value.orders.filter(order => order.customerId === draft.customerId
-  && (!scenarioSalesType.value || editingId.value != null || order.salesType === scenarioSalesType.value)).map(order => [order.id, order])).values()])
-const hiddenTypeOrders = computed(() => scenarioSalesType.value && editingId.value == null ? new Set(options.value.orders.filter(order => order.customerId === draft.customerId && order.salesType !== scenarioSalesType.value).map(order => order.id)).size : 0)
+  && (editingId.value != null || matchesOrderChannel(order))).map(order => [order.id, order])).values()])
+const hiddenTypeOrders = computed(() => scenarioSalesType.value && editingId.value == null ? new Set(options.value.orders.filter(order => order.customerId === draft.customerId && !matchesOrderChannel(order)).map(order => order.id)).size : 0)
 const sourceNeedingSku = computed(() => options.value.orders.find(order => order.id === draft.sourceOrderId
   && Number(order.customerSubmittedWithoutHold) === 1 && !order.skuId && (order.skuQuantity ?? 0) > 0))
 const lineSkuOptions = computed(() => sourceNeedingSku.value

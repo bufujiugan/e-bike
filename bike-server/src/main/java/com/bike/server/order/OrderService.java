@@ -8,6 +8,7 @@ public interface OrderService {
     PageResponse<SalesOrderView> list(String keyword, String status, String salesTypes, long page, long pageSize);
     /** 为待选类型订单补选销售类型，选定后不可修改。 */
     SalesOrderView assignSalesType(long id, String salesType);
+    SalesOrderView confirmSalesChannel(long id, OrderSalesChannel channel);
     SalesOrderView get(long id);
     SalesOrderView getByNo(String orderNo);
     SalesOrderView create(SalesOrderCreateRequest request);

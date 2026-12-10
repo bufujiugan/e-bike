@@ -45,7 +45,7 @@
                 '$.CONTRACT','$.PREPARATION','$.COLLECTION','$.PICKUP','$.CLOSED')=0)
         END
     </sql>
-    <sql id="orderSelect">SELECT (d.order_id IS NOT NULL) domestic_sku_order,<include refid="com.bike.server.stock.InventoryPolicyMapper.reservationStatus"/> reservation_status,r.hold_mode reservation_hold_mode,r.payment_held_at reservation_held_at,r.expires_at reservation_expires_at,il.lock_no source_lock_no,r.reserved_qty,o.id,o.order_no,o.customer_id,c.customer_name,o.agent_id,a.agent_name,i.product_model_id model_id,CASE WHEN d.order_id IS NOT NULL THEN CONCAT((SELECT COUNT(*) FROM bike_order_reservation_item si WHERE si.order_id=o.id),' SKU') ELSE m.model_name END model_name,i.ordered_qty order_qty,i.shipped_qty,o.status,(<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>) sales_type,o.sales_type selected_sales_type,o.planned_ship_date,o.remark,o.transport_arrangement,o.transport_remark,o.created_at,o.updated_at FROM bike_sales_order o JOIN bike_customer c ON c.id=o.customer_id LEFT JOIN bike_agent a ON a.id=o.agent_id JOIN bike_sales_order_item i ON i.order_id=o.id JOIN bike_product_model m ON m.id=i.product_model_id LEFT JOIN bike_order_reservation r ON r.order_id=o.id LEFT JOIN bike_inventory_lock il ON il.id=r.source_lock_id LEFT JOIN bike_domestic_sku_order d ON d.order_id=o.id</sql>
+    <sql id="orderSelect">SELECT (d.order_id IS NOT NULL) domestic_sku_order,<include refid="com.bike.server.stock.InventoryPolicyMapper.reservationStatus"/> reservation_status,r.hold_mode reservation_hold_mode,r.payment_held_at reservation_held_at,r.expires_at reservation_expires_at,il.lock_no source_lock_no,r.reserved_qty,o.id,o.order_no,o.customer_id,c.customer_name,o.agent_id,a.agent_name,i.product_model_id model_id,CASE WHEN d.order_id IS NOT NULL THEN CONCAT((SELECT COUNT(*) FROM bike_order_reservation_item si WHERE si.order_id=o.id),' SKU') ELSE m.model_name END model_name,i.ordered_qty order_qty,i.shipped_qty,o.status,(<include refid="com.bike.server.order.OrderMapper.effectiveSalesType"/>) sales_type,o.sales_type selected_sales_type,o.selected_sales_channel,o.planned_ship_date,o.remark,o.transport_arrangement,o.transport_remark,o.created_at,o.updated_at FROM bike_sales_order o JOIN bike_customer c ON c.id=o.customer_id LEFT JOIN bike_agent a ON a.id=o.agent_id JOIN bike_sales_order_item i ON i.order_id=o.id JOIN bike_product_model m ON m.id=i.product_model_id LEFT JOIN bike_order_reservation r ON r.order_id=o.id LEFT JOIN bike_inventory_lock il ON il.id=r.source_lock_id LEFT JOIN bike_domestic_sku_order d ON d.order_id=o.id</sql>
     <sql id="orderWhere"><where><bind name="customerScopeUser" value="@com.bike.server.common.CurrentOperator@customerScopeUserId()"/><if test="customerScopeUser != null"> AND EXISTS(SELECT 1 FROM bike_user_customer_scope cs WHERE cs.user_id=#{customerScopeUser} AND cs.customer_id=o.customer_id)</if><if test="keyword != null and keyword != ''">AND (o.order_no LIKE CONCAT('%',#{keyword},'%') OR c.customer_name LIKE CONCAT('%',#{keyword},'%'))</if>
         <if test="status != null and status != ''">
             AND <foreach collection="status.split(',', -1)" item="orderStatus" open="(" separator=" OR " close=")">
@@ -130,6 +130,15 @@
         UPDATE bike_sales_order SET transport_arrangement=#{arrangement}, transport_remark=#{remark} WHERE id=#{id}
     </update>
     <!-- 只允许为待选类型订单补选一次，已有类型不可覆盖。 -->
+    <select id="isCustomerOrderWithoutFactoryLink" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM bike_operation_log
+            WHERE business_type='CUSTOMER_ORDER_SUBMIT' AND business_id=CAST(#{id} AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci)
+            AND NOT EXISTS (SELECT 1 FROM bike_factory_sales_order_link WHERE order_id=#{id})
+    </select>
+    <update id="updateSalesChannel">
+        UPDATE bike_sales_order SET sales_type=#{salesType}, selected_sales_channel=#{channel}
+        WHERE id=#{id} AND selected_sales_channel IS NULL
+    </update>
     <update id="assignSalesType">UPDATE bike_sales_order SET sales_type=#{salesType} WHERE id=#{id} AND sales_type IS NULL</update>
     <insert id="insertItem">INSERT INTO bike_sales_order_item(order_id,product_model_id,ordered_qty,shipped_qty) SELECT id,#{request.modelId},#{request.orderQty},0 FROM bike_sales_order WHERE order_no=#{orderNo}</insert>
     <update id="updateOrder">UPDATE bike_sales_order SET customer_id=#{request.customerId},agent_id=#{request.agentId},planned_ship_date=#{request.plannedShipDate},remark=#{request.remark} WHERE id=#{id} AND status IN ('DRAFT','PENDING')</update>

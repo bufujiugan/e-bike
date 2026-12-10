@@ -625,6 +625,14 @@ public class PiServiceImpl implements PiService {
         if (mapper.lockOrder(request.sourceOrderId()) == null) fail("ORDER_NOT_FOUND", "来源订单不存在");
         if(europeSales!=null && europeSales.selectFactoryOrderForSalesOrder(request.sourceOrderId())!=null)
             fail("PI_FACTORY_ORDER_CONFLICT","来源订单已用于工厂直签业务，请从欧洲销售与交付继续办理");
+        var selectedChannel = mapper.selectOrderSalesChannel(request.sourceOrderId());
+        if (selectedChannel != null) {
+            var terms = request.document() == null ? null : request.document().business();
+            String tradeType = upper(request.tradeType());
+            String piSalesType = com.bike.server.order.SalesType.ofPi(tradeType,
+                    terms == null ? null : terms.salesChannel(), terms == null ? null : terms.domesticShipment());
+            selectedChannel.requireMatchingPi(piSalesType, tradeType);
+        }
         reservations.lockReservation(request.sourceOrderId());
         if (!editing && (mapper.countForOrder(request.sourceOrderId()) > 0
                 || series != null && series.currentPiForOrder(request.sourceOrderId()) != null)) fail("ORDER_PI_EXISTS", "来源订单已关联 PI");

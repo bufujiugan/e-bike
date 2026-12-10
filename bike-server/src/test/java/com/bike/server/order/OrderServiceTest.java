@@ -187,6 +187,31 @@ class OrderServiceTest {
         assertThatThrownBy(() -> service.assignSalesType(8L, SalesType.DOMESTIC)).isInstanceOf(BusinessException.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(OrderSalesChannel.class)
+    void customerCanChooseAnyChannelForUnboundLegacyEuropeOrder(OrderSalesChannel channel) {
+        var mapper = Mockito.mock(OrderMapper.class);
+        var links = Mockito.mock(OrderContractMapper.class);
+        var service = com.bike.server.common.CustomerScopeTestSupport.isolated(new OrderServiceImpl(mapper));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "contractLinks", links);
+        var legacy = order(7L, "SO-7", "PENDING", 0, 1);
+        legacy.setSalesType(SalesType.EUROPE);
+        legacy.setSelectedSalesType(SalesType.EUROPE);
+        Mockito.when(mapper.selectForUpdate(7)).thenReturn(legacy);
+        Mockito.when(mapper.selectById(7)).thenReturn(legacy);
+        Mockito.when(mapper.isCustomerOrderWithoutFactoryLink(7)).thenReturn(true);
+        Mockito.when(links.existsPiForOrder(7)).thenReturn(true, false);
+        assertThatThrownBy(() -> service.confirmSalesChannel(7, channel)).isInstanceOf(BusinessException.class);
+        Mockito.when(mapper.updateSalesChannel(7, channel, channel.salesType())).thenAnswer(call -> {
+            legacy.setSelectedSalesChannel(channel);
+            legacy.setSalesType(channel.salesType());
+            return 1;
+        });
+        assertThat(service.confirmSalesChannel(7, channel).getSelectedSalesChannel()).isEqualTo(channel);
+        assertThat(service.confirmSalesChannel(7, channel).isRequiresChannelSelection()).isFalse();
+        Mockito.verify(mapper).updateSalesChannel(7, channel, channel.salesType());
+    }
+
     @Test
     void listFilterAcceptsOnlyKnownSalesTypes() {
         OrderMapper mapper = Mockito.mock(OrderMapper.class);

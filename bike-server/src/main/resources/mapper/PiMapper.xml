@@ -30,7 +30,7 @@
         SELECT <include refid="submittedCustomerRequirement"/> FROM bike_sales_order o WHERE o.id=#{orderId}
     </select>
     <select id="selectOrderOptions" resultType="map">
-        SELECT o.id,o.order_no orderNo,o.customer_id customerId,o.agent_id agentId,o.status,o.sales_type salesType,
+        SELECT o.id,o.order_no orderNo,o.customer_id customerId,o.agent_id agentId,o.status,o.sales_type salesType,o.selected_sales_channel selectedSalesChannel,
                i.product_model_id modelId,i.ordered_qty quantity,o.planned_ship_date plannedShipDate,
                <include refid="submittedCustomerRequirement"/> customerRequirement,a.agent_name agentName,COALESCE(ri.sku_id,i.selected_sku_id) skuId,sku.sku_code skuCode,sku.product_name productName,
                sku.specification,sku.enabled,COALESCE(ri.ordered_qty-ri.closed_qty,i.ordered_qty) skuQuantity,
@@ -255,6 +255,9 @@
         SELECT s.id,s.model_id product_model_id,s.sku_code,s.product_name,s.specification,m.model_name
         FROM bike_production_sku s JOIN bike_product_model m ON m.id=s.model_id
         WHERE s.id=#{id} AND s.enabled=1 AND m.enabled=1
+    </select>
+    <select id="selectOrderSalesChannel" resultType="com.bike.server.order.OrderSalesChannel">
+        SELECT selected_sales_channel FROM bike_sales_order WHERE id=#{id} FOR UPDATE
     </select>
     <select id="lockOrder" resultType="long">SELECT id FROM bike_sales_order WHERE id=#{id} FOR UPDATE</select>
     <select id="selectSkuImage" resultType="com.bike.server.pi.PiImageService$StoredImage">

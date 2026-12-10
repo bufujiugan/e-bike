@@ -16,6 +16,12 @@ public class SalesOrderView {
     public void setSalesType(String value) { salesType = value; }
     public String getSelectedSalesType() { return selectedSalesType; }
     public void setSelectedSalesType(String value) { selectedSalesType = value; }
+    private OrderSalesChannel selectedSalesChannel;
+    private boolean requiresChannelSelection;
+    public OrderSalesChannel getSelectedSalesChannel() { return selectedSalesChannel; }
+    public void setSelectedSalesChannel(OrderSalesChannel value) { selectedSalesChannel = value; }
+    public boolean isRequiresChannelSelection() { return requiresChannelSelection; }
+    public void setRequiresChannelSelection(boolean value) { requiresChannelSelection = value; }
     private Boolean hasLinkedPi;
     public Boolean getHasLinkedPi() { return hasLinkedPi; }
     public void setHasLinkedPi(Boolean value) { hasLinkedPi = value; }
